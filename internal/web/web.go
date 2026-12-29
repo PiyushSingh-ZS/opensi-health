@@ -254,6 +254,11 @@ type Deps struct {
 	// Interest counts page opens and searches, a number per service per day.
 	// The home board is ranked by it. Nil: nothing is counted.
 	Interest *engine.Interest
+	// Usage reads /admin/usage, for so many days; nil: there is no such page.
+	// Did is told what a visitor did that the address does not show (package
+	// usage).
+	Usage func(ctx context.Context, days int) (store.Usage, error)
+	Did   func(ctx context.Context, event string)
 	// Visitor is what the privacy page states about cookies and retention,
 	// filled by the program from the constants that enforce it.
 	Visitor VisitorFacts
@@ -556,6 +561,9 @@ type Page struct {
 	owned    func(serviceID uint32) (domain string, confirmed time.Time)
 	sponsors func(admin bool) SponsorSpot
 
+	// HasUsage: there is a page of what people use.
+	HasUsage bool
+
 	described bool // the WebPage structured data has been added
 	caps      Capabilities
 	indexed   bool // an account page that a search engine may list
@@ -719,7 +727,7 @@ func (w *Web) page(title, desc, canonical string) *Page {
 		GoogleTagID: w.googleTagID(),
 		Consent:     w.setsCookies(),
 		caps:        w.Caps, Issues: w.Issues != nil, MyServices: w.PrivateChecks != nil, AgentSignup: w.AgentSignup,
-		owned: w.Owned, sponsors: w.Sponsors,
+		owned: w.Owned, sponsors: w.Sponsors, HasUsage: w.Usage != nil,
 		PostHogKey: w.PostHogKey, PostHogHost: w.PostHogHost, PostHogAssets: w.PostHogAssets, PostHogUI: w.postHogUI,
 		Track: w.SitesOn(), Sites: w.SitesOn(), Appointments: w.Appointments,
 	}
@@ -1372,6 +1380,7 @@ func (w *Web) Register(app *gofr.App) {
 	app.GET("/admin", w.admin)
 	app.GET("/admin/spend", w.admin)
 	app.GET("/admin/config", w.admin)
+	app.GET("/admin/usage", w.adminUsage)
 	app.POST("/admin/reload", w.adminReload)
 	app.POST("/admin/cause/{incident}/hide", w.adminHideCause)
 

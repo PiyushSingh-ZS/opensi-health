@@ -93,7 +93,7 @@ func (f *fakeRepo) FreeProHopes(_ context.Context, feature string, ids []uint64,
 			continue
 		}
 
-		out = append(out, store.FreeProHope{ID: r.ID, Email: r.Email, Has: f.hasFree(r.Email), Pays: slices.Contains(f.pay, r.Email)})
+		out = append(out, store.FreeProHope{ID: r.ID, Email: r.Email, Joined: r.CreatedAt, Has: f.hasFree(r.Email), Pays: slices.Contains(f.pay, r.Email)})
 	}
 
 	slices.SortFunc(out, func(a, b store.FreeProHope) int { return int(a.ID) - int(b.ID) })

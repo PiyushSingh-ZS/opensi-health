@@ -22,7 +22,7 @@ func TestAG12PagesFollowTheSwitchOfAgentSignup(t *testing.T) {
 
 	pages := map[string][]string{
 		"/terms": {`id="agents"`, "Accounts opened by software agents", "An agent cannot agree to these terms itself.",
-			"is responsible for what it does here, as if they had done it", "agrees to them by taking it over", "Keep it like a password.", "Last updated " + agentsUpdated},
+			"is responsible for what it does here, as if they had done it", "agrees to them by taking it over", "Keep it like a password.", "Last updated " + agentsTerms},
 		"/privacy": {`id="agents"`, "Accounts opened by software agents", "We ask for no email address or name of a person.", "is held in memory for up to", "opensi_claim", "for an hour", "Last updated " + agentsUpdated},
 		"/docs/api": {`id="agents"`, "create_account", "account_key", "alerts about " + n(account.LimitsFor(account.Free).MaxAlertServices) + " services", "up to " + n(account.UnclaimedPlaces) + " places",
 			"It ends 3 days after", "and 90 days after", "told 7 days before", "can open " + n(account.SignupsPerHour) + " accounts an hour and " + n(account.SignupsPerDay) + " a day",

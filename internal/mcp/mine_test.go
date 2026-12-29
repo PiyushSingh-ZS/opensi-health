@@ -31,6 +31,43 @@ type people struct {
 	signup, unclaimed, tooMany bool
 	agents                     bool // there are accounts of agents
 	stopped                    string
+	// operator: "good" is one's own connection, and mayPro that they allowed
+	// it to give Pro. ended is a token of such a one that ran out.
+	operator, mayPro bool
+	ended            string
+	waits            account.ProWaitlist
+	asked            account.ProAsked
+	given            *account.ProGiven
+	gift             account.ProGift
+	// used counts the calls that leave a trace of the app.
+	used int
+}
+
+func (p *people) ProApp(*account.Session) (bool, bool) { return p.operator, p.operator && p.mayPro }
+
+func (p *people) ProAppEnded(_ context.Context, token string) bool {
+	return p.ended != "" && token == p.ended
+}
+
+func (p *people) ProWaits(_ context.Context, _ *account.Session, page int) (account.ProWaitlist, error) {
+	p.calls = append(p.calls, "waits "+strconv.Itoa(page))
+
+	return p.waits, p.err
+}
+
+func (p *people) AskPro(_ context.Context, _ *account.Session, g account.ProGift) (account.ProAsked, error) {
+	p.calls, p.gift = append(p.calls, "ask"), g
+
+	return p.asked, p.err
+}
+
+func (p *people) GivePro(_ context.Context, _ *account.Session, code string) (*account.ProGiven, *account.ProAsked, error) {
+	p.calls = append(p.calls, "give "+code)
+	if p.given != nil {
+		return p.given, nil, p.err
+	}
+
+	return nil, &p.asked, p.err
 }
 
 func (p *people) AgentSignupOn() bool { return p.signup }
@@ -51,7 +88,13 @@ func (p *people) MayChange(*account.Session) bool { return !p.tooMany }
 
 func (*people) AppsOn() bool { return true }
 
-func (p *people) AppSession(_ context.Context, token string) (*account.Session, error) {
+func (p *people) AppSession(ctx context.Context, token string) (*account.Session, error) {
+	p.used++
+
+	return p.AppPeek(ctx, token)
+}
+
+func (p *people) AppPeek(_ context.Context, token string) (*account.Session, error) {
 	if token == "broken" {
 		return nil, errors.New("the database is away: secret-host")
 	}

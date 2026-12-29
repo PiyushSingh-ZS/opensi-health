@@ -264,6 +264,8 @@ type FreeProHope struct {
 	Email string
 	Has   bool // has it already
 	Pays  bool // owns an account with a subscription
+	// Joined is when they joined the list.
+	Joined time.Time
 }
 
 // FreeProHopes lists who is on a waitlist, those who joined first at the top:
@@ -288,7 +290,7 @@ func (s *Store) FreeProHopes(ctx context.Context, feature string, ids []uint64, 
 	}
 
 	rows, err := s.DB.QueryContext(ctx,
-		`SELECT w.id, w.email, EXISTS (SELECT 1 FROM free_pro f WHERE f.open_email = w.email),
+		`SELECT w.id, w.email, w.created_at, EXISTS (SELECT 1 FROM free_pro f WHERE f.open_email = w.email),
 		        EXISTS (SELECT 1 FROM users u JOIN team_members m ON m.user_id = u.id AND m.role = 'owner'
 		                JOIN subscriptions b ON b.team_id = m.team_id
 		                WHERE u.email = w.email AND b.status IN (`+placeholders(len(paying))+`))
@@ -304,10 +306,16 @@ func (s *Store) FreeProHopes(ctx context.Context, feature string, ids []uint64, 
 	)
 
 	for rows.Next() {
-		var h FreeProHope
-		if err := rows.Scan(&h.ID, &h.Email, &h.Has, &h.Pays); err != nil {
+		var (
+			h      FreeProHope
+			joined Time
+		)
+
+		if err := rows.Scan(&h.ID, &h.Email, &joined, &h.Has, &h.Pays); err != nil {
 			return nil, err
 		}
+
+		h.Joined = joined.Time
 
 		if !seen[h.Email] {
 			seen[h.Email] = true

@@ -1131,7 +1131,7 @@ func TestAdmin(t *testing.T) {
 	p.goTo("/app")
 	p.see("the switch to Admin", p.clickThrough("the switch to Admin", `.side .sides a[href="/admin"]`), 200, "Operations")
 
-	if got := p.str(links); got != "/admin /admin/issues /admin/waitlist /admin/owners /admin/write /admin/digest /admin/free-pro /admin/offers /admin/sponsors /admin/spend /admin/config /admin/audit" {
+	if got := p.str(links); got != "/admin /admin/usage /admin/issues /admin/waitlist /admin/owners /admin/write /admin/digest /admin/free-pro /admin/offers /admin/sponsors /admin/spend /admin/config /admin/audit" {
 		failf(t, "/admin: the menu links %q", got)
 	}
 

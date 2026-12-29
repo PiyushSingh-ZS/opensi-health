@@ -25,6 +25,7 @@ import (
 	"github.com/opensi-health/opensi-health/internal/probe"
 	"github.com/opensi-health/opensi-health/internal/status"
 	"github.com/opensi-health/opensi-health/internal/store"
+	"github.com/opensi-health/opensi-health/internal/usage"
 )
 
 // Cookie names.
@@ -240,6 +241,11 @@ type Deps struct {
 	// created, a checkout started). distinctID is "" for a visitor who is not
 	// signed in.
 	Track func(distinctID, event string, props map[string]any)
+	// Here, when set, is told who is behind a request, and Did what a visitor
+	// just did that the address alone does not show (package usage). Neither
+	// sends anything anywhere.
+	Here func(ctx context.Context, s *Session, app bool)
+	Did  func(ctx context.Context, event string)
 	// Visitor reads the browser's anonymous analytics id from a request's
 	// cookies, or gives "" (analytics.BrowserID). Nil: no event is tied to a
 	// visitor who is not signed in.
@@ -462,6 +468,8 @@ type Handlers struct {
 	looks *httpx.Limiter
 	// forms are the create forms already carried out (once.go).
 	forms onceForms
+	// proAsks are what apps of operators asked to give (freepro_app.go).
+	proAsks proAsks
 }
 
 // NewHandlers wires the services.
@@ -690,7 +698,25 @@ func (h *Handlers) Register(app *gofr.App) {
 
 // Session returns the signed-in visitor, or ErrNoSession.
 func (h *Handlers) Session(ctx *gofr.Context) (*Session, error) {
-	return h.Auth.Lookup(ctx, httpx.From(ctx).Cookie(SessionCookie))
+	s, err := h.Auth.Lookup(ctx, httpx.From(ctx).Cookie(SessionCookie))
+	if err == nil {
+		h.here(ctx, s, false)
+	}
+
+	return s, err
+}
+
+// here and did tell the count of what is used; see Deps.Here.
+func (h *Handlers) here(ctx context.Context, s *Session, app bool) {
+	if h.d.Here != nil && s != nil {
+		h.d.Here(ctx, s, app)
+	}
+}
+
+func (h *Handlers) did(ctx context.Context, event string) {
+	if h.d.Did != nil {
+		h.d.Did(ctx, event)
+	}
 }
 
 // Capabilities is what this instance can do. The site and the crons ask the
@@ -891,6 +917,8 @@ func (h *Handlers) signedUp(ctx context.Context, userID uint64, method string) {
 // log. The session cookie was only just set, so the session is looked up by
 // its token.
 func (h *Handlers) signedInAs(ctx *gofr.Context, token, method string) {
+	h.did(ctx, usage.SignedIn)
+
 	if h.d.Track == nil && !h.d.Audit.Enabled() {
 		return
 	}

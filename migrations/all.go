@@ -69,6 +69,7 @@ func All() map[int64]migration.Migrate {
 		incidentDeliveriesKey: run(incidentDeliveries...),
 		freeProPlacesKey:      run(freeProPlaces...),
 		otherCategoryKey:      run(otherCategory...),
+		usageKey:              run(usageTables...),
 	}
 }
 

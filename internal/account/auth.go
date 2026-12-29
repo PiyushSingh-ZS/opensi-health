@@ -82,6 +82,10 @@ type Session struct {
 	// Its session is one of the agent's key, and claim the link that does.
 	Unclaimed bool
 	claim     string
+	// grant is the connection an app acts through, 0 in a session of the
+	// person's own, and key says that it is an agent's (agent.go).
+	grant uint64
+	key   bool
 
 	id string // SHA-256 of the cookie value
 }

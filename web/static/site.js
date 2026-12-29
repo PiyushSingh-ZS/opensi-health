@@ -40,6 +40,24 @@ document.addEventListener('htmx:afterSwap', function () {
   kept = null;
 });
 
+/* Somebody is here: they moved, scrolled, touched or typed. That is told to
+   our own server once for each page, and nothing else is: it counts visits by
+   people (/privacy#usage). A browser driven by a program says so and
+   tells nothing, and neither does a page where a password is typed. Pressing
+   or turning the city is told as well: that asks nothing of the server. */
+(function () {
+  if (navigator.webdriver || !window.fetch || /^\/(human|admin)(\/|$)/.test(location.pathname) || document.querySelector('input[type=password]')) return;
+  var on = ['pointermove', 'pointerdown', 'touchstart', 'keydown', 'wheel'], city = document.getElementById('city');
+  function tell(what) { fetch('/here', { method: 'POST', body: what, keepalive: true }).catch(function () {}); }
+  function here(e) {
+    if (!e.isTrusted) return;
+    on.forEach(function (n) { document.removeEventListener(n, here, true); });
+    tell('');
+  }
+  on.forEach(function (n) { document.addEventListener(n, here, { capture: true, passive: true }); });
+  if (city && location.pathname === '/') city.addEventListener('pointerdown', function () { tell('city'); }, { once: true });
+})();
+
 /* A tooltip stays whole: inside the window, under the header, and inside any
    box around it that cuts what leaves it. The stylesheet centres it above its
    element; this moves it: --tip-x is where its left edge goes, measured from

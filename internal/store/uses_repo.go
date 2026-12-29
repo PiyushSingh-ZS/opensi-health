@@ -68,12 +68,23 @@ func (s *Store) uses(ctx context.Context, where string, arg uint64) (map[uint64]
 			return nil, err
 		}
 
-		for _, v := range strings.Split(list, ",") {
-			if n, err := strconv.ParseUint(v, 10, 32); err == nil {
-				out[id] = append(out[id], uint32(n))
-			}
+		if ids := usesOf(list); len(ids) > 0 {
+			out[id] = ids
 		}
 	}
 
 	return out, rows.Err()
+}
+
+// usesOf reads a stored list.
+func usesOf(list string) []uint32 {
+	var out []uint32
+
+	for _, v := range strings.Split(list, ",") {
+		if n, err := strconv.ParseUint(v, 10, 32); err == nil {
+			out = append(out, uint32(n))
+		}
+	}
+
+	return out
 }

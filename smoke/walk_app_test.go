@@ -353,7 +353,7 @@ var walkAMoved = map[string]string{"/alerts": "/app/alerts", "/account": "/app/s
 
 var walkAAdminHeadings = map[string]string{
 	"/admin": "Operations", "/admin/spend": "Spend", "/admin/config": "Config",
-	"/admin/waitlist": "Waitlist", "/admin/free-pro": "Free Pro", "/admin/offers": "Offers", "/admin/owners": "Corrections", "/admin/audit": "Audit log", "/admin/digest": "Weekly email",
+	"/admin/usage": "Usage", "/admin/waitlist": "Waitlist", "/admin/free-pro": "Free Pro", "/admin/offers": "Offers", "/admin/owners": "Corrections", "/admin/audit": "Audit log", "/admin/digest": "Weekly email",
 	"/app/services": "My services",
 }
 

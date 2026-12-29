@@ -22,6 +22,7 @@ import (
 
 	"github.com/opensi-health/opensi-health/internal/httpx"
 	"github.com/opensi-health/opensi-health/internal/store"
+	"github.com/opensi-health/opensi-health/internal/usage"
 )
 
 // Connecting an app: Claude, or a coding tool, asks to watch a person's
@@ -81,6 +82,7 @@ type AppRepo interface {
 	CreateAppGrant(ctx context.Context, g store.AppGrant, t store.AppToken, keep int, now time.Time) (uint64, error)
 	AddAppTokens(ctx context.Context, list []store.AppToken, now time.Time) error
 	AppTokenByHash(ctx context.Context, hash string, now time.Time) (store.AppCaller, bool, error)
+	AppTokenEnded(ctx context.Context, hash string, now time.Time) (email, scope string, ok bool, err error)
 	SpendAppToken(ctx context.Context, hash string, now time.Time) (bool, error)
 	TouchAppGrant(ctx context.Context, id uint64, now time.Time) error
 	AppGrants(ctx context.Context, userID uint64, now time.Time) ([]store.AppGrant, error)
@@ -521,6 +523,8 @@ func (h *Handlers) AppConsentPage(ctx *gofr.Context) (any, error) {
 		return h.askGone(ctx, s)
 	}
 
+	h.did(ctx, usage.AppAsked)
+
 	return h.consentPage(ctx, s, a, id, nil)
 }
 
@@ -536,6 +540,7 @@ func (h *Handlers) consentPage(ctx *gofr.Context, s *Session, a appAsk, id strin
 		"Scopes": scope, "Alerts": scope == AllScopes,
 		"Title": "Connect " + a.Name, "App": a.Name, "Host": host, "Unknown": host != "" && !slices.Contains(knownApps, host), "Ask": id,
 		"Email": s.Email, "Free": LimitsFor(Free).Services, "Team": s.TeamName, "ShowTeam": !s.Owner(),
+		"Operator": h.IsAdmin(s) && h.FreePros != nil,
 	}, failure)
 }
 
@@ -579,17 +584,24 @@ func (h *Handlers) AppConsent(ctx *gofr.Context) (any, error) {
 		scope = AllScopes
 	}
 
+	// Only an operator is asked, and only their own tick allows it.
+	said := a.Name
+	if ex.Form.Get("free_pro") == "1" && h.IsAdmin(s) {
+		scope, said = scope+" "+ProScope, a.Name+", and it can give Pro for free"
+	}
+
 	_, err = h.d.Store.CreateAppGrant(ctx,
 		store.AppGrant{UserID: s.UserID, TeamID: s.TeamID, Client: a.Client, Name: a.Name, Host: host, Scope: scope},
 		store.AppToken{Hash: HashToken(code), Kind: store.AppCode, Redirect: HashToken(a.Redirect), Challenge: a.Challenge, ExpiresAt: now.Add(codeLife)},
 		grantsKept, now)
 
-	h.audit(ctx, s, ActAppConnect, targetApp, 0, a.Name, err)
+	h.audit(ctx, s, ActAppConnect, targetApp, 0, said, err)
 
 	if err != nil {
 		return h.appPage(ctx, s, "That did not work", "Go back to the app and press Connect again.", err)
 	}
 
+	h.did(ctx, usage.AppAllowed)
 	h.track(s, "app_connected", map[string]any{"app": h.appKind(a)})
 
 	return h.leave(ctx, s, a, "Connected", "You can close this tab once "+a.Name+" says so.", url.Values{"code": {code}})
@@ -775,31 +787,12 @@ var ErrNoApp = errors.New("the connection has ended or its token has expired")
 // in, with the plan as it is now. A person who left the team, or whose seat
 // the plan no longer includes, has no connection any more.
 func (h *Handlers) AppSession(ctx context.Context, token string) (*Session, error) {
-	if !h.AppsOn() || token == "" {
-		return nil, ErrNoApp
+	s, c, err := h.appCaller(ctx, token)
+	if err != nil {
+		return nil, err
 	}
 
 	now := h.d.Now()
-
-	c, ok, err := h.d.Store.AppTokenByHash(ctx, HashToken(token), now)
-	if err != nil {
-		return nil, err
-	}
-
-	if !ok || c.Token.Kind != store.AppAccess && c.Token.Kind != store.AppKey {
-		return nil, ErrNoApp
-	}
-
-	teams, err := h.d.Store.Memberships(ctx, c.Grant.UserID)
-	if err != nil {
-		return nil, err
-	}
-
-	i := slices.IndexFunc(teams, func(m store.Membership) bool { return m.TeamID == c.Grant.TeamID })
-	if i < 0 || !SeatActive(ParsePlan(teams[i].Plan), teams[i].Role, teams[i].Seat) {
-		return nil, ErrNoApp
-	}
-
 	if now.Sub(c.Grant.UsedAt) > time.Minute {
 		if err := h.d.Store.TouchAppGrant(ctx, c.Grant.ID, now); err != nil {
 			h.d.Logger.Errorf("account: noting that an app was used: %v", err)
@@ -808,9 +801,54 @@ func (h *Handlers) AppSession(ctx context.Context, token string) (*Session, erro
 
 	h.keepKey(ctx, c.Token, now)
 
+	// An agent nobody has taken over is not a person who uses the site.
+	if !s.Unclaimed {
+		h.here(ctx, s, true)
+	}
+
+	return s, nil
+}
+
+// AppPeek is AppSession that leaves no trace: an app that only asks what
+// there is, as it does when it is opened, has not been used, and neither has
+// its owner's account.
+func (h *Handlers) AppPeek(ctx context.Context, token string) (*Session, error) {
+	s, _, err := h.appCaller(ctx, token)
+
+	return s, err
+}
+
+// appCaller is whoever a token acts for. It only reads.
+func (h *Handlers) appCaller(ctx context.Context, token string) (*Session, store.AppCaller, error) {
+	var none store.AppCaller
+
+	if !h.AppsOn() || token == "" {
+		return nil, none, ErrNoApp
+	}
+
+	c, ok, err := h.d.Store.AppTokenByHash(ctx, HashToken(token), h.d.Now())
+	if err != nil {
+		return nil, none, err
+	}
+
+	if !ok || c.Token.Kind != store.AppAccess && c.Token.Kind != store.AppKey {
+		return nil, none, ErrNoApp
+	}
+
+	teams, err := h.d.Store.Memberships(ctx, c.Grant.UserID)
+	if err != nil {
+		return nil, none, err
+	}
+
+	i := slices.IndexFunc(teams, func(m store.Membership) bool { return m.TeamID == c.Grant.TeamID })
+	if i < 0 || !SeatActive(ParsePlan(teams[i].Plan), teams[i].Role, teams[i].Seat) {
+		return nil, none, ErrNoApp
+	}
+
 	s := &Session{
 		UserID: c.Grant.UserID, TeamID: c.Grant.TeamID, Email: c.Email, Name: c.Name, TeamName: teams[i].Name,
 		Plan: ParsePlan(teams[i].Plan), Role: teams[i].Role, Seat: teams[i].Seat, Scope: c.Grant.Scope, App: c.Grant.Name,
+		grant: c.Grant.ID, key: c.Token.Kind == store.AppKey,
 	}
 
 	// Alone in its account, the agent is who did it, not what they went through.
@@ -819,7 +857,7 @@ func (h *Handlers) AppSession(ctx context.Context, token string) (*Session, erro
 		s.claim = h.claimURL(claimToken(token))
 	}
 
-	return s, nil
+	return s, c, nil
 }
 
 // May reports whether the person allowed the app behind this session a scope.
@@ -837,6 +875,7 @@ type appView struct {
 	ID              uint64
 	Name, Host      string
 	Connected, Used string
+	Pro             bool // may give Pro for free
 }
 
 func (h *Handlers) appViews(ctx context.Context, s *Session) ([]appView, error) {
@@ -856,7 +895,7 @@ func (h *Handlers) appViews(ctx context.Context, s *Session) ([]appView, error) 
 			continue
 		}
 
-		v := appView{ID: g.ID, Name: g.Name, Host: g.Host, Connected: s.Day(g.CreatedAt), Used: "Not yet"}
+		v := appView{ID: g.ID, Name: g.Name, Host: g.Host, Connected: s.Day(g.CreatedAt), Used: "Not yet", Pro: h.IsAdmin(s) && slices.Contains(strings.Fields(g.Scope), ProScope)}
 		if !g.UsedAt.IsZero() {
 			v.Used = ago(g.UsedAt, h.d.Now())
 		}

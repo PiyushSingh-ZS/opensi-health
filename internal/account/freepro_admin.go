@@ -99,10 +99,7 @@ type freeProReview struct {
 // freeProMessage is the email about a free Pro, the same for the page that
 // shows it and for the sending. from is the operator who gives it, or "".
 func (h *Handlers) freeProMessage(ctx context.Context, from string, f store.FreePro) Message {
-	l := freeProLetter{
-		Asked: h.Waitlist.OnList(ctx, f.Email, FeaturePlanPro)[FeaturePlanPro],
-		From:  from, Reply: h.Outbox.contact, First: h.firstWithPro(), SignIn: h.d.BaseURL + signinPath,
-	}
+	l := h.freeProLetter(ctx, from, f.Email)
 
 	// Without a name the email starts with its first line.
 	if u, ok, err := h.d.Store.UserByEmail(ctx, f.Email); err == nil && ok {
@@ -110,6 +107,14 @@ func (h *Handlers) freeProMessage(ctx context.Context, from string, f store.Free
 	}
 
 	return freeProMail(f, l)
+}
+
+// freeProLetter is what stands in that email beside the gift, without the name.
+func (h *Handlers) freeProLetter(ctx context.Context, from, email string) freeProLetter {
+	return freeProLetter{
+		Asked: h.Waitlist.OnList(ctx, email, FeaturePlanPro)[FeaturePlanPro],
+		From:  from, Reply: h.Outbox.contact, First: h.firstWithPro(), SignIn: h.d.BaseURL + signinPath,
+	}
 }
 
 // AdminFreePro is GET /admin/free-pro. do=give opens the form, filled in from

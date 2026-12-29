@@ -19,6 +19,7 @@ import (
 	"github.com/opensi-health/opensi-health/internal/sites"
 	"github.com/opensi-health/opensi-health/internal/status"
 	"github.com/opensi-health/opensi-health/internal/store"
+	"github.com/opensi-health/opensi-health/internal/usage"
 )
 
 // The pages of the websites anyone may add: /add, /site/{host}, its
@@ -294,6 +295,10 @@ func (w *Web) addResult(ctx *gofr.Context) (any, error) {
 			w.keepAdded(ex, m)
 
 			said = "?said=new"
+		}
+
+		if said != "" && w.Did != nil {
+			w.Did(ctx, usage.PageMade)
 		}
 
 		return response.Redirect{URL: "/site/" + r.Site + said}, nil

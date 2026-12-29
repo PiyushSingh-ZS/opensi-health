@@ -41,6 +41,12 @@ type Account interface {
 	OpenAgentAccount(ctx context.Context, name string) (account.AgentOpened, error)
 	Unclaimed(ctx context.Context, s *account.Session) (claim string, ends time.Time, err error)
 	MayChange(s *account.Session) bool
+	AppPeek(ctx context.Context, token string) (*account.Session, error)
+	ProApp(s *account.Session) (operator, allowed bool)
+	ProAppEnded(ctx context.Context, token string) bool
+	ProWaits(ctx context.Context, s *account.Session, page int) (account.ProWaitlist, error)
+	AskPro(ctx context.Context, s *account.Session, g account.ProGift) (account.ProAsked, error)
+	GivePro(ctx context.Context, s *account.Session, code string) (*account.ProGiven, *account.ProAsked, error)
 }
 
 var _ Account = (*account.Handlers)(nil)
@@ -199,9 +205,13 @@ var errAllowMore = errors.New("the connection does not cover this tool")
 // challenge is the header that starts it (RFC 6750 and RFC 9728). kind and why
 // are empty for a call that carried no token.
 func (s *Server) challenge(ex *httpx.Exchange, kind, why string) {
+	s.challengeFor(ex, account.AllScopes, kind, why)
+}
+
+func (s *Server) challengeFor(ex *httpx.Exchange, scopes, kind, why string) {
 	parts := []string{
 		`resource_metadata="` + strings.TrimRight(s.BaseURL, "/") + `/.well-known/oauth-protected-resource` + Path + `"`,
-		`scope="` + account.AllScopes + `"`,
+		`scope="` + scopes + `"`,
 	}
 
 	if kind != "" {

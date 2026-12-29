@@ -101,7 +101,8 @@
 {{if .Viewer.Admin}}{{template "sides" .}}
 {{end}}{{if .AdminSide}}<nav aria-label="Admin" class="contents">
 {{template "sidenav" dict "Href" "/admin" "Label" "Operations" "Icon" "gauge" "On" (eq $s "admin")}}
-{{if .Issues}}{{template "sidenav" dict "Href" "/admin/issues" "Label" "Messages" "Icon" "flag" "On" (eq $s "admin-issues")}}
+{{if .HasUsage}}{{template "sidenav" dict "Href" "/admin/usage" "Label" "Usage" "Icon" "chart" "On" (eq $s "admin-usage")}}
+{{end}}{{if .Issues}}{{template "sidenav" dict "Href" "/admin/issues" "Label" "Messages" "Icon" "flag" "On" (eq $s "admin-issues")}}
 {{end}}{{template "sidenav" dict "Href" "/admin/waitlist" "Label" "Waitlist" "Icon" "list" "On" (eq $s "admin-waitlist")}}
 {{if .Sites}}{{template "sidenav" dict "Href" "/admin/sites" "Label" "Sites" "Icon" "search" "On" (eq $s "admin-sites")}}
 {{end}}{{template "sidenav" dict "Href" "/admin/owners" "Label" "Corrections" "Icon" "check" "On" (eq $s "admin-owners")}}

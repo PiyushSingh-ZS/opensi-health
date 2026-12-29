@@ -15,6 +15,7 @@ import (
 	"github.com/opensi-health/opensi-health/internal/myservices"
 	"github.com/opensi-health/opensi-health/internal/netguard"
 	"github.com/opensi-health/opensi-health/internal/store"
+	"github.com/opensi-health/opensi-health/internal/usage"
 )
 
 const (
@@ -124,6 +125,8 @@ func (h *Handlers) firstLook(ctx *gofr.Context, typed, address string) (myservic
 		Name: watchCookie, Value: url.QueryEscape(address) + saw, Path: "/", HttpOnly: true, Secure: h.secure,
 		SameSite: http.SameSiteLaxMode, MaxAge: int(watchTTL / time.Second),
 	})
+
+	h.did(ctx, usage.Tried)
 
 	return seen, nil
 }

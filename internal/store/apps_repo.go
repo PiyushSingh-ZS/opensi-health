@@ -119,6 +119,17 @@ func (s *Store) AppTokenByHash(ctx context.Context, hash string, now time.Time) 
 	return c, ok, err
 }
 
+// AppTokenEnded is whose token this was, and what the person allowed, once it
+// ran out while its connection stands. SweepApps keeps such a token for those
+// who may give Pro for free and drops it for everybody else.
+func (s *Store) AppTokenEnded(ctx context.Context, hash string, now time.Time) (email, scope string, ok bool, err error) {
+	ok, err = found(s.DB.QueryRowContext(ctx,
+		`SELECT u.email, g.scope FROM app_tokens t JOIN app_grants g ON g.id = t.grant_id JOIN users u ON u.id = g.user_id
+		 WHERE t.hash = ? AND t.kind = 'access' AND t.expires_at <= ?`, hash, T(now)).Scan(&email, &scope))
+
+	return email, scope, ok, err
+}
+
 // SpendAppToken marks a code or a refresh token used. The UPDATE is the
 // single-use check: of two requests at once only one changes the row.
 func (s *Store) SpendAppToken(ctx context.Context, hash string, now time.Time) (bool, error) {
@@ -171,9 +182,14 @@ func (s *Store) DeleteAppGrant(ctx context.Context, userID, id uint64) (bool, er
 }
 
 // SweepApps is system: it drops tokens that expired, and connections that
-// have none left.
+// have none left. Where the person allowed free_pro the last access tokens are
+// kept a month longer: they open nothing, and tell an app that asks with one
+// to renew it (AppTokenEnded).
 func (s *Store) SweepApps(ctx context.Context, now time.Time) error {
-	if _, err := s.DB.ExecContext(ctx, `DELETE FROM app_tokens WHERE expires_at <= ?`, T(now)); err != nil {
+	if _, err := s.DB.ExecContext(ctx,
+		`DELETE t FROM app_tokens t JOIN app_grants g ON g.id = t.grant_id
+		 WHERE t.expires_at <= ? AND (t.kind <> 'access' OR t.expires_at <= ? OR FIND_IN_SET('free_pro', REPLACE(g.scope, ' ', ',')) = 0)`,
+		T(now), T(now.AddDate(0, -1, 0))); err != nil {
 		return err
 	}
 

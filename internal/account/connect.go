@@ -20,6 +20,7 @@ import (
 	"gofr.dev/pkg/gofr"
 
 	"github.com/opensi-health/opensi-health/internal/httpx"
+	"github.com/opensi-health/opensi-health/internal/usage"
 )
 
 // Setting up alerts, from the first press to the first message: pick the
@@ -537,6 +538,7 @@ func (h *Handlers) connected(ctx *gofr.Context, in GuestInput, fail func(error) 
 		}
 	}
 
+	h.did(ctx, usage.AlertsSet)
 	h.trackVisitor(httpx.From(ctx), "alerts_connected", map[string]any{"services": len(in.Services), "approved": in.Kind != ""})
 
 	if in.Secret == "" {

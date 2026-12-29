@@ -160,8 +160,13 @@ type tabConfig struct {
 	mobile        bool
 	fastPoll      bool
 	noScript      bool
+	person        bool
 	stays         time.Duration
 }
+
+// person gives the tab the name of a browser that somebody sits at. The count
+// of what people use (/admin/usage) leaves a headless one out.
+func person() tabOption { return func(c *tabConfig) { c.person = true } }
 
 // stays keeps a tab open for longer than the four minutes that any other gets.
 func stays(d time.Duration) tabOption { return func(c *tabConfig) { c.stays = d } }
@@ -210,6 +215,14 @@ func open(t *testing.T, opts ...tabOption) *tab {
 		command(cdppage.AddScriptToEvaluateOnNewDocument, cdppage.AddScriptToEvaluateOnNewDocumentParams{
 			Source: `window.__smokeBorn = Date.now() + Math.random();`,
 		}),
+	}
+
+	if cfg.person {
+		setup = append(setup, command(emulation.SetUserAgentOverride, emulation.SetUserAgentOverrideParams{
+			UserAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+		}), command(cdppage.AddScriptToEvaluateOnNewDocument, cdppage.AddScriptToEvaluateOnNewDocumentParams{
+			Source: `Object.defineProperty(Navigator.prototype, 'webdriver', { get: function () { return false; } });`,
+		}))
 	}
 
 	if cfg.mobile {
