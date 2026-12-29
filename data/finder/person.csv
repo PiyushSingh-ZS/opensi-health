@@ -1,0 +1,108 @@
+name,domain,category,ai_test,format,url,state,why
+1Password,1password.com,infra,,rss,https://status.1password.com/history.rss,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Agora,agora.io,agents,,rss,https://status.agora.io/history.rss,degraded,"the feed has no dated entry, so it may not be in use"
+AI21 Labs,ai21.com,inference,A,rss,https://status.ai21.com/history.rss,operational,the page is AI21 Studio's; does it cover AI21 Labs?
+Airbyte,airbyte.com,agents,A,instatus,https://status.airbyte.com/summary.json,major_outage,the page has said there is a problem on every look
+Alchemy,alchemy.com,inference,A,rss,https://status.alchemy.com/history.rss,operational,"not on our list: check its category and AI test, then add it to data/finder/names.csv"
+Appwrite,appwrite.io,infra,B,betterstack,https://appwrite.online/index.json,operational,a platform's page in this format may read one region as all of it
+Astronomer,astronomer.io,agents,A,incidentio,https://status.astronomer.io/api/v2/summary.json,operational,"the page calls itself ""Astro"""
+Augment Code,augmentcode.com,coding,A,rss,https://status.harness.io/history.rss,operational,"the page calls itself ""Harness Status - Incident History"""
+Blackbox AI,blackbox.ai,coding,A,incidentio,https://status.blackbox.ai/api/v2/summary.json,degraded,the page has said there is a problem on every look
+Boomy,boomy.com,media,A,rss,https://status.boomy.com/history.rss,operational,the feed's newest entry is over a year old
+Brave Search API,brave.com,agents,A,betterstack,https://status.brave.app/index.json,partial_outage,the page is Brave's; does it cover Brave Search API?
+Bunny,bunny.net,infra,,rss,https://status.bunny.net/history.rss,degraded,"not clear that it is AI, runs AI products or connects to assistants"
+Bytez,bytez.com,inference,A,betterstack,https://status.bytez.com/index.json,unknown,the page answered and its state is not one we know
+Chatbase,chatbase.co,agents,A,instatus,https://status.chatbase.co/summary.json,operational,"the page calls itself ""security-dzvm8"""
+Claude Platform on AWS,anthropic.com,inference,A,rss,https://status.claude.com/history.rss,operational,"the catalog already reads this page, for anthropic"
+Clay,clay.com,app,,statuspage,https://status.clay.com/api/v2/summary.json,degraded,"not clear that it is AI, runs AI products or connects to assistants"
+CoCounsel,casetext.com,app,A,rss,https://legal-status.thomsonreuters.com/history.rss,operational,"the page calls itself ""Thomson Reuters Legal Status - Incident History"""
+Coda,coda.io,app,,rss,https://status.coda.io/history.rss,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Codecov,codecov.io,coding,,rss,https://status.codecov.com/history.rss,operational,"its own site did not open, so the AI test is open"
+CodeSandbox,codesandbox.io,coding,,betterstack,https://status.codesandbox.io/index.json,partial_outage,"not clear that it is AI, runs AI products or connects to assistants"
+Comet,comet.com,agents,A,rss,https://status.comet.com/history.rss,operational,the feed's newest entry is over a year old
+Continue,continue.dev,coding,A,betterstack,https://status.continue.dev/index.json,major_outage,the page has said there is a problem on every look
+Couchbase,couchbase.com,infra,B,instatus,https://status.couchbase.com/summary.json,degraded,a platform's page in this format may read one region as all of it
+Create,createanything.com,coding,A,incidentio,https://status.anything.com/api/v2/summary.json,operational,"the page calls itself ""Anything"""
+Crescendo,crescendo.ai,agents,A,betterstack,https://status.crescendo.ai/index.json,unknown,the page answered and its state is not one we know
+Dagster,dagster.io,agents,,rss,https://dagstercloud.statuspage.io/history.rss,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Datadog,datadoghq.com,agents,,rss,https://status.datadoghq.com/history.rss,operational,"not clear that it is AI, runs AI products or connects to assistants"
+dbt,getdbt.com,agents,,incidentio,https://status.getdbt.com/api/v2/summary.json,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Deno Deploy,deno.com,infra,B,instatus,https://denostatus.com/summary.json,operational,the page is Deno's; does it cover Deno Deploy?
+Descope,descope.com,infra,B,instatus,https://descopestatus.com/summary.json,operational,a platform's page in this format may read one region as all of it
+Doppler,doppler.com,infra,,rss,https://www.dopplerstatus.com/history.rss,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Duolingo,duolingo.com,app,,rss,https://status.duolingo.com/history.rss,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Expo,expo.dev,coding,,rss,https://status.expo.dev/history.rss,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Fivetran,fivetran.com,agents,,incidentio,https://status.fivetran.com/api/v2/summary.json,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Framer,framer.com,coding,,betterstack,https://www.framerstatus.com/index.json,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Gcore,gcore.com,inference,B,instatus,https://status.gcore.com/summary.json,operational,a platform's page in this format may read one region as all of it
+Glama,glama.ai,gateway,A,rss,https://status.glama.ai/rss,operational,the feed does not read like a status feed: it may be a blog or a list of releases
+Hasura,hasura.io,infra,,incidentio,https://hasura-status.com/api/v2/summary.json,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Humata,humata.ai,app,A,rss,https://status.humata.ai/history.rss,operational,the feed's newest entry is over a year old
+Imagine,imagine.art,media,A,betterstack,https://status.imagine.art/index.json,unknown,the page answered and its state is not one we know
+Induced,induced.ai,agents,A,betterstack,https://status.induced.ai/index.json,unknown,the page answered and its state is not one we know
+Infisical,infisical.com,infra,,incidentio,https://status.infisical.com/api/v2/summary.json,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Inflection AI,inflection.ai,inference,A,incidentio,https://statuspage.incident.io/inflection-ai/api/v2/summary.json,operational,another company on the list leads to the same page
+Inkeep,inkeep.com,agents,A,betterstack,https://status.inkeep.com/index.json,degraded,the page has said there is a problem on every look
+Ironclad,ironcladapp.com,app,,incidentio,https://status.ironcladapp.com/api/v2/summary.json,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Kinde,kinde.com,infra,B,instatus,https://status.kinde.com/summary.json,operational,a platform's page in this format may read one region as all of it
+Lakera,lakera.ai,agents,A,rss,https://status.checkpoint.com/history.rss,operational,"the page calls itself ""Check Point Services Status Status - Incident History"""
+Laminar,laminar.sh,agents,A,betterstack,https://status.laminar.sh/index.json,unknown,the page answered and its state is not one we know
+Lokalise,lokalise.com,app,,rss,https://status.lokalise.com/history.rss,operational,"not clear that it is AI, runs AI products or connects to assistants"
+LTX Studio,ltx.studio,media,A,incidentio,https://status.ltx.io/api/v2/summary.json,operational,the page is LTX's; does it cover LTX Studio?
+Lucid,lucid.co,app,,rss,https://status.lucid.co/history.rss,operational,the feed's newest entry is over a year old
+Materialize,materialize.com,infra,,incidentio,https://status.materialize.com/api/v2/summary.json,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Morph,morphllm.com,inference,A,incidentio,https://status.morphllm.com/api/v2/summary.json,degraded,the page has said there is a problem on every look
+MultiOn,multion.ai,agents,A,betterstack,https://status.multion.ai/index.json,major_outage,the page has said there is a problem on every look
+Mux,mux.com,media,,rss,https://status.mux.com/history.rss,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Neuphonic,neuphonic.com,media,A,rss,https://status.neuphonic.com/history.rss,operational,the feed's newest entry is over a year old
+Nhost,nhost.io,infra,B,instatus,https://status.nhost.io/summary.json,operational,a platform's page in this format may read one region as all of it
+Ona,ona.com,coding,A,incidentio,https://onastatus.com/api/v2/summary.json,operational,"the page calls itself ""onastatus.com"""
+Paddle,paddle.com,infra,,incidentio,https://paddlestatus.com/api/v2/summary.json,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Phala,phala.network,inference,A,betterstack,https://status.phala.network/index.json,partial_outage,the page has said there is a problem on every look
+Pi,pi.ai,app,A,incidentio,https://statuspage.incident.io/inflection-ai/api/v2/summary.json,operational,"the page calls itself ""Inflection AI"""
+Pieces,pieces.app,coding,A,incidentio,https://status.pieces.app/api/v2/summary.json,major_outage,the page has said there is a problem on every look
+Plain,plain.com,agents,,incidentio,https://status.plain.com/api/v2/summary.json,operational,"not clear that it is AI, runs AI products or connects to assistants"
+PromptLayer,promptlayer.com,agents,A,betterstack,https://status.promptlayer.com/index.json,major_outage,the page has said there is a problem on every look
+Pylon,usepylon.com,agents,,incidentio,https://status.usepylon.com/api/v2/summary.json,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Ragie,ragie.ai,agents,A,rss,https://ragie.statuspage.io/history.rss,operational,"the page calls itself ""RagieAI Status - Incident History"""
+Rask,rask.ai,media,A,rss,https://status.rask.ai/history.rss,operational,"the page calls itself ""Brask Inc Status - Incident History"""
+Reflection,reflection.ai,inference,A,incidentio,https://status.reflection.ai/api/v2/summary.json,operational,"the catalog already reads this page, for reflection-ai"
+Resend,resend.com,infra,,incidentio,https://resend-status.com/api/v2/summary.json,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Rev,rev.com,media,,rss,https://status.rev.ai/history.rss,operational,"the catalog already reads this page, for rev-ai"
+RevenueCat,revenuecat.com,infra,,rss,https://status.revenuecat.com/history.rss,operational,"not clear that it is AI, runs AI products or connects to assistants"
+River,river.ai,inference,A,betterstack,https://status.river.ai/index.json,operational,"not on our list: check its category and AI test, then add it to data/finder/names.csv"
+Riverside,riverside.com,media,,rss,https://status.riverside.com/history.rss,operational,"the page calls itself ""RiversideFM Status Page Status - Incident History"""
+Rivet,rivet.dev,agents,,betterstack,https://rivet.betteruptime.com/index.json,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Rockset,rockset.com,infra,,incidentio,https://status.openai.com/api/v2/summary.json,operational,"the catalog already reads this page, for openai"
+Roo Code,roocode.com,coding,A,rss,https://status.roomote.dev/history.rss,operational,"the page calls itself ""Roomote Status - Incident History"""
+Salesloft,salesloft.com,app,,incidentio,https://status.salesloft.com/api/v2/summary.json,major_outage,"not clear that it is AI, runs AI products or connects to assistants"
+Scale AI,scale.com,agents,A,rss,https://status.scale.com/history.rss,operational,the feed's newest entry is over a year old
+Scaleway,scaleway.com,inference,B,rss,https://status.scaleway.com/history.rss,partial_outage,the page has said there is a problem on every look
+Segment,segment.com,agents,,rss,https://status.twilio.com/history.rss,operational,"the page calls itself ""Twilio Status - Incident History"""
+SerpApi,serpapi.com,agents,A,rss,https://status.serpapi.com/history.rss,degraded,the page has said there is a problem on every look
+Siena,siena.cx,agents,A,rss,https://status.siena.cx/history.rss,operational,the feed's newest entry is over a year old
+Smartling,smartling.com,app,,rss,https://status.smartling.com/history.rss,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Spacelift,spacelift.io,infra,,rss,https://spacelift.statuspage.io/history.rss,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Spline,spline.design,media,,rss,https://status.spline.design/history.rss,operational,"the feed has no dated entry, so it may not be in use"
+Statsig,statsig.com,agents,,rss,https://status.statsig.com/history.rss,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Stream,getstream.io,agents,,rss,https://status.getstream.io/history.rss,operational,the page is getstream.io's; does it cover Stream?
+StreamLake,streamlake.ai,inference,A,rss,https://status.streamlake.ai/history.rss,operational,the feed does not read like a status feed: it may be a blog or a list of releases
+Sync Labs,sync.so,media,A,betterstack,https://status.sync.so/index.json,operational,the page is Sync.'s; does it cover Sync Labs?
+Tailscale,tailscale.com,infra,,incidentio,https://status.tailscale.com/api/v2/summary.json,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Timescale,tigerdata.com,infra,B,statuspage,https://status.tigerdata.com/api/v2/summary.json,operational,"the page calls itself ""Tiger Cloud & Tiger Data Status"""
+Tonic,tonic.ai,agents,A,rss,https://status.tonic.ai/feed.rss,operational,the feed does not read like a status feed: it may be a blog or a list of releases
+Trello,trello.com,app,,rss,https://trello.status.atlassian.com/history.rss,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Trint,trint.com,media,,rss,https://status.trint.com/history.rss,operational,"not clear that it is AI, runs AI products or connects to assistants"
+TrueFoundry,truefoundry.com,gateway,A,betterstack,https://status.truefoundry.com/index.json,partial_outage,the page has said there is a problem on every look
+Turso,turso.tech,agents,B,betterstack,https://status.turso.tech/index.json,operational,a platform's page in this format may read one region as all of it
+Twilio,twilio.com,agents,,rss,https://status.twilio.com/history.rss,operational,"its own site did not open, so the AI test is open"
+TypeSafe,typesafe.ai,inference,A,betterstack,https://status.typesafe.ai/index.json,operational,"the catalog already reads this page, for typesafe-ai"
+Unbiased,unbiased.ai,inference,A,incidentio,https://status.unbiased.ai/api/v2/summary.json,operational,"not on our list: check its category and AI test, then add it to data/finder/names.csv"
+Unkey,unkey.com,gateway,,incidentio,https://status.unkey.com/api/v2/summary.json,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Val Town,val.town,coding,,betterstack,https://status.val.town/index.json,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Vocode,vocode.dev,agents,A,rss,https://www.githubstatus.com/history.rss,operational,"the catalog already reads this page, for github-copilot"
+Whimsical,whimsical.com,app,,incidentio,https://status.whimsical.com/api/v2/summary.json,operational,"not clear that it is AI, runs AI products or connects to assistants"
+Wordtune,wordtune.com,app,A,rss,https://status.wordtune.com/history.rss,operational,the feed's newest entry is over a year old
+Zeabur,zeabur.com,infra,B,betterstack,https://status.zeabur.com/index.json,partial_outage,a platform's page in this format may read one region as all of it
+Daytona,daytona.io,coding,A,betterstack,https://status.app.daytona.com/index.json,operational,answered once; needs a second look on another run
+Kore.ai,kore.ai,agents,A,rss,https://status.kore.com/history.rss,operational,answered once; needs a second look on another run
