@@ -433,7 +433,7 @@ func TestTheSiteOverHTTP(t *testing.T) {
 			{"/is-chatgpt-down", 200, "text/html", "Is ChatGPT down right now?"},
 			{"/status/chatgpt", 200, "text/html", "OpenAI status"},
 			{"/is-" + dashed + "-down", 200, "text/html", "down right now?"},
-			{"/tools", 200, "text/html", "Every Super Intelligence service"},
+			{"/tools", 200, "text/html", "Every service we track"},
 			{"/tools/gateway", 200, "text/html", "Gateways"},
 			{"/incidents", 200, "text/html", "Incidents we recorded"},
 			{"/incidents/" + strconv.FormatUint(incID, 10), 200, "text/html", "Timeline"},
@@ -899,7 +899,7 @@ func TestTheSiteOverHTTP(t *testing.T) {
 
 		for path, want := range map[string]string{
 			"/.well-known/alive": `"status":"UP"`, "/.well-known/health": `"status"`, "/": "services we watch",
-			"/tools": "Every Super Intelligence service", "/static/charts.js": "data-chart",
+			"/tools": "Every service we track", "/static/charts.js": "data-chart",
 		} {
 			if r := e.get(t, path); r.code != 200 || !strings.Contains(untied(r.body), want) {
 				t.Errorf("%s: %d %.80s, want 200 with %s", path, r.code, r.body, want)

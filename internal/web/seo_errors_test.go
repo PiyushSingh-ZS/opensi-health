@@ -136,7 +136,7 @@ func TestErrorsPageNeedsASourceAndOneAddress(t *testing.T) {
 
 	for _, v := range s.Services {
 		has := slices.Contains(w.errorPaths(s), "/errors/"+v.Def.Slug)
-		if want := present(v) && !noSource(v); has != want {
+		if want := present(v) && !noSource(v) && !big(v); has != want {
 			t.Errorf("%s: has an errors page = %v, want %v", v.Def.Slug, has, want)
 		}
 	}

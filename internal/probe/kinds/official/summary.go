@@ -3,6 +3,7 @@ package official
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -423,6 +424,12 @@ func parseSummaryIn(body []byte, component string, sc scope) (probe.OfficialStat
 			// problem.
 			if head := impactState(s.Status.indicator()); severity[head] >= severity[probe.OfficialDegraded] {
 				out.State = atMost(out.State, head)
+
+				// With no incident open and no excluded part to explain
+				// it, the problem may be the service's: a part of it.
+				if out.State == probe.OfficialOperational && !slices.ContainsFunc(open, incident.open) && !partBad(s, sc.excluded) {
+					out.State = atMost(head, probe.OfficialPartial)
+				}
 			}
 
 			out.Description = "All Systems Operational"
@@ -555,6 +562,35 @@ func allUp(s summary) bool {
 	return true
 }
 
+// allOut reports whether a summary shows that all of the service is out: of
+// the parts it lists, docs and websites aside, one at least is out and every
+// other is out or under maintenance. What is excluded does not count.
+func allOut(body []byte, excluded []string) bool {
+	var s summary
+
+	if json.Unmarshal(body, &s) != nil {
+		return false
+	}
+
+	n := 0
+
+	for _, c := range s.Components {
+		if c.Group || besideService.MatchString(c.Name) || containsFold(excluded, c.Name) {
+			continue
+		}
+
+		switch impactState(c.Status) {
+		case probe.OfficialMajor:
+			n++
+		case probe.OfficialMaintenance:
+		default:
+			return false
+		}
+	}
+
+	return n > 0
+}
+
 // besideService matches a part that is about the service and not the service.
 var besideService = regexp.MustCompile(`(?i)\b(docs?|documentation|web ?sites?|home ?pages?|knowledge ?base|(landing|status|marketing) pages?|blog|forums?|community|support|help cent(er|re))\b`)
 
@@ -607,6 +643,17 @@ func listed(s summary, allow []string) []string {
 	}
 
 	return out
+}
+
+// partBad reports whether one of these parts is not operational.
+func partBad(s summary, names []string) bool {
+	for _, c := range s.Components {
+		if !c.Group && containsFold(names, c.Name) && impactState(c.Status) != probe.OfficialOperational {
+			return true
+		}
+	}
+
+	return false
 }
 
 func containsFold(list []string, name string) bool {

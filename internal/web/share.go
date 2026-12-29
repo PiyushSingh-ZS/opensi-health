@@ -599,8 +599,11 @@ func sqrt32(v float32) float32 {
 
 // --- what it says ------------------------------------------------------------
 
-// shareOfSite says how the services are, as the board counts them.
+// shareOfSite says how the services are, as the board counts them: without the
+// big services outside the subject (engine.Snapshot.AI), which the headline
+// does not speak of.
 func (w *Web) shareOfSite(s *engine.Snapshot, now time.Time) Share {
+	s = s.AI()
 	out := Share{Title: heroHeadline, At: now}
 
 	h := w.hero(s, now)

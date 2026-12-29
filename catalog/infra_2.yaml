@@ -62,7 +62,8 @@
   product: Fly.io
   category: infra
   aliases: [flyio]
-  official: { format: incidentio, url: "https://status.flyio.net/api/v2/summary.json", page: "https://status.flyio.net", whole: true }
+  official: { format: incidentio, url: "https://status.flyio.net/api/v2/summary.json", page: "https://status.flyio.net", whole: true,
+    exclude_components: ["Upstash for Redis"] }
 
 - slug: northflank
   name: Northflank

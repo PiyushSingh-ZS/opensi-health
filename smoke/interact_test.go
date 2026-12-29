@@ -70,7 +70,7 @@ func TestHeaderAndFooterNavigation(t *testing.T) {
 	}
 
 	header := []struct{ label, href, lands, heading string }{
-		{"Services", "/tools", "/tools", "Every Super Intelligence service"},
+		{"Services", "/tools", "/tools", "Every service we track"},
 		{"Incidents", "/incidents", "/incidents", "Incidents we recorded"},
 		{"Error help", "/down-or-me", "/down-or-me", "Is it down, a limit, or you?"},
 		{"Pricing", "/pricing", "/pricing", "Pricing"},
@@ -285,7 +285,7 @@ func TestHomeSearch(t *testing.T) {
 
 	p.goTo("/")
 	p.fill("/ search", box, "no such service zz")
-	p.see("/ search for an unknown name", p.enter("/ search", box), 200, "Every Super Intelligence service")
+	p.see("/ search for an unknown name", p.enter("/ search", box), 200, "Every service we track")
 
 	if loc := p.location(); !strings.HasPrefix(loc, "/tools?q=") {
 		failf(t, "/ search for an unknown name: landed on %s, want the directory", loc)
@@ -337,7 +337,7 @@ func TestToolsDirectoryFilter(t *testing.T) {
 	discover(t)
 	p := open(t)
 
-	p.see("/tools", p.goTo("/tools"), 200, "Every Super Intelligence service")
+	p.see("/tools", p.goTo("/tools"), 200, "Every service we track")
 
 	// The rows of #live: on All every service, grouped, a long group folded to
 	// its first eight; on a category page that category, a page at a time.
@@ -1252,7 +1252,7 @@ func TestSuggestAService(t *testing.T) {
 	p.goTo("/tools")
 	p.fill("/tools suggest form", "#suggest-name", unique("Smoke Service"))
 	p.fill("/tools suggest form", "#suggest-url", "https://example.test/")
-	p.see("/tools suggest form, valid", p.clickThrough("/tools suggest form, valid", submit), 200, "Every Super Intelligence service")
+	p.see("/tools suggest form, valid", p.clickThrough("/tools suggest form, valid", submit), 200, "Every service we track")
 
 	if loc := p.location(); loc != "/tools?suggested=1#suggest" {
 		failf(t, "/tools suggest form, valid: landed on %s, want /tools?suggested=1#suggest", loc)

@@ -219,7 +219,7 @@ func TestBuildReportFromTheSnapshot(t *testing.T) {
 	// day of data of ours stands behind it.
 	watched, withData := 0, map[string]bool{}
 
-	for _, v := range s.Services {
+	for _, v := range s.AI().Services {
 		if !present(v) || v.Status == status.NoData {
 			continue
 		}

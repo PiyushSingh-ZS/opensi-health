@@ -60,6 +60,18 @@ func troubleFirst(tiles []tile) []tile {
 	return out
 }
 
+// subjectFirst puts what has a problem outside the subject of the site after
+// what has one within it. The rest stays as it is: groupTools has the groups.
+func subjectFirst(tiles []tile) []tile {
+	sort.SliceStable(tiles, func(i, j int) bool {
+		a, b := tiles[i], tiles[j]
+
+		return a.Status.Bad() && b.Status.Bad() && !big(a.V) && big(b.V)
+	})
+
+	return tiles
+}
+
 // groupTools cuts the directory into its categories, in catalog order.
 func groupTools(tiles []tile) []toolGroup {
 	var out []toolGroup

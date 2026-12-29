@@ -4,7 +4,7 @@
 <div class="wrap stack page">
 <section class="stack">
 <h1>{{title $d.Question}}</h1>
-<p class="small">Live Super Intelligence status from OpenSI Health</p>
+<p class="small">Live {{if not .Plain}}Super Intelligence {{end}}status from OpenSI Health</p>
 <div class="verdict none answer-box"><div class="stack sm">
 <p class="answer">{{$d.Answer}}</p>
 <p>{{$d.Detail}}</p>
@@ -16,7 +16,7 @@
 <h2>Check other services</h2>
 <div class="line tight">
 {{range $v.Related}}<a href="/is-{{.Slug}}-down" class="tab">Is {{theName .DownName}} down?</a>{{end}}
-<a href="/tools" class="go">All Super&nbsp;Intelligence services →</a>
+<a href="/tools" class="go">All services →</a>
 </div>
 </section>
 <section class="stack">
@@ -28,7 +28,7 @@
 <div class="wrap stack page">
 <div class="stack lg">
 <div class="stack sm"><h1>{{title (printf "Is %s down right now?" $d.Name) $d.Name}}</h1>
-<p class="small">Live Super Intelligence status from OpenSI Health</p></div>
+<p class="small">Live {{if not .Plain}}Super Intelligence {{end}}status from OpenSI Health</p></div>
 
 <div id="live" class="stack lg"{{template "live" .}}>
 <section class="stack">
@@ -111,7 +111,7 @@
 <h2>Check other services</h2>
 <div class="line tight">
 {{range $v.Related}}<a href="/is-{{.Slug}}-down" class="tab">Is {{theName .DownName}} down?</a>{{end}}
-<a href="/tools" class="go">All Super&nbsp;Intelligence services →</a>
+<a href="/tools" class="go">All services →</a>
 </div>
 </section>
 

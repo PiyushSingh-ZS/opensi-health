@@ -544,7 +544,7 @@ func TestI60TheIndexPagesSayWhatIsCovered(t *testing.T) {
 	w, _ := site(t)
 
 	for _, path := range howtoPaths()[:1] {
-		mustHave(t, path, visible(mainOf(t, howtoPage(t, w, testCaps, path))), "covers Super Intelligence services and what they run on.")
+		mustHave(t, path, visible(mainOf(t, howtoPage(t, w, testCaps, path))), "covers Super Intelligence services and what they run on,")
 	}
 }
 

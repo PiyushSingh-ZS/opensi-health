@@ -40,7 +40,7 @@ func (w *Web) llms(ctx *gofr.Context) (any, error) {
 	var b strings.Builder
 
 	b.WriteString("# OpenSI Health\n\n")
-	b.WriteString("> Independent, live status of Super Intelligence (AI) services: model APIs, gateways, inference platforms and apps. " +
+	b.WriteString("> Independent, live status of Super Intelligence (AI) services: model APIs, gateways, inference platforms and apps. " + besides(s) +
 		"OpenSI stands for Open Super Intelligence. " + w.whatWeDo(s) + " Each page says which of these it shows.\n\n")
 
 	detail := w.figuresShown(s) + "incidents and the official notice"
@@ -52,7 +52,11 @@ func (w *Web) llms(ctx *gofr.Context) (any, error) {
 
 	b.WriteString("## Live status by service\n\n")
 
-	for _, v := range s.Services {
+	for i, v := range s.Services {
+		if big(v) && (i == 0 || !big(s.Services[i-1])) {
+			b.WriteString("\n## Live status of other big services\n\n")
+		}
+
 		if !present(v) || noSource(v) {
 			continue
 		}
@@ -70,7 +74,7 @@ func (w *Web) llms(ctx *gofr.Context) (any, error) {
 	}
 
 	b.WriteString("\n## Questions these pages answer\n\n")
-	b.WriteString("- [Is a service down right now?](" + w.BaseURL + "/): the home page answers for every service we track; `/is-{service}-down` answers for one, for example " + w.BaseURL + "/is-chatgpt-down\n")
+	b.WriteString("- [Is a service down right now?](" + w.BaseURL + "/): the home page answers for every Super Intelligence service we track; `/is-{service}-down` answers for one, for example " + w.BaseURL + "/is-chatgpt-down\n")
 	if w.PrivateChecks != nil {
 		b.WriteString("- [Is my own website or API down?](" + w.BaseURL + "/watch): one check at once with no account; with a free one we check again on a schedule and send an alert when it stops answering\n")
 		b.WriteString("- [Connect your AI](" + w.BaseURL + AIPath + "): how to add this site to Claude, ChatGPT, Cursor and other apps\n")

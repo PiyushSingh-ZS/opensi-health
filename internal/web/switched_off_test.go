@@ -110,7 +110,7 @@ func TestTheHomeCountsSayWhatTheyCount(t *testing.T) {
 	unread := engine.Service{Def: s.Services[0].Def, HasO: true, Official: status.NoData, Status: status.NoData}
 	s.Waiting, p.S = append(s.Waiting, &unread), &s
 
-	with, all := len(boardOf(&s, now, nil)), len(homeTiles(&s, p.Now))
+	with, all := len(boardOf(s.AI(), now, nil)), len(homeTiles(s.AI(), p.Now))
 	if with == all {
 		t.Fatal("every service has a status: the test proves nothing")
 	}

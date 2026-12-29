@@ -83,6 +83,8 @@ type Alert struct {
 	State  string `json:"state"`
 	GoesTo string `json:"goes_to"`
 	URL    string `json:"url"`
+	// Note is what the choice of About means for this service.
+	Note string `json:"note,omitempty"`
 }
 
 // Place is where alerts go, in structured content.
@@ -107,8 +109,13 @@ func (s *Server) alertsNow(ctx context.Context, who *account.Session) (account.A
 
 	for _, a := range now.Alerts {
 		out := Alert{Slug: a.Service.Slug, Name: a.Service.Known(), About: a.From, State: "on", GoesTo: a.To, URL: s.BaseURL + "/status/" + a.Service.Slug}
+		if a.Rare {
+			out.Note = account.AllOutNote
+		}
 
 		switch {
+		case a.Never:
+			out.State = "never sent: " + account.NoMajorNote
 		case a.Paused:
 			out.State = "paused"
 		case a.Quiet:
@@ -182,6 +189,12 @@ func (s *Server) reach(now account.AlertsNow, asked ...account.ServiceRef) strin
 		b.WriteString(arrives(now, sent))
 	}
 
+	for _, a := range sent {
+		if a.Rare {
+			fmt.Fprintf(&b, "\n%s is for major outages only. %s", a.Service.Known(), account.AllOutNote)
+		}
+	}
+
 	if len(unsent) > 0 {
 		b.WriteString("\nNot sent:")
 
@@ -189,6 +202,8 @@ func (s *Server) reach(now account.AlertsNow, asked ...account.ServiceRef) strin
 			why := "no place it goes to is working. " + add
 
 			switch {
+			case a.Never:
+				why = "it is for major outages only. " + account.NoMajorNote + " alert_me with only_serious true does that."
 			case a.Paused:
 				why = "it is paused. alert_me starts it again."
 			case a.Quiet:
@@ -212,7 +227,7 @@ func split(now account.AlertsNow, asked []account.ServiceRef) (sent, unsent []ac
 	for _, a := range now.Alerts {
 		switch {
 		case len(asked) > 0 && !slices.ContainsFunc(asked, func(r account.ServiceRef) bool { return r.ID == a.Service.ID }):
-		case a.Paused || a.Quiet || a.Nowhere:
+		case a.Paused || a.Quiet || a.Nowhere || a.Never:
 			unsent = append(unsent, a)
 		default:
 			sent = append(sent, a)

@@ -83,7 +83,8 @@
   product: Lambda GPU cloud
   category: inference
   aliases: [lambda-cloud, lambda-ai]
-  official: { format: incidentio, url: "https://status.lambda.com/api/v2/summary.json", page: "https://status.lambda.com", whole: true }
+  official: { format: incidentio, url: "https://status.lambda.com/api/v2/summary.json", page: "https://status.lambda.com", whole: true,
+    exclude_components: ["Cloudflare Tunnel", "Cloudflare API", "Cloudflare CDN/Cache"] }
 
 - slug: inference-net
   name: Inference.net

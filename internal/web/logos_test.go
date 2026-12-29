@@ -20,11 +20,24 @@ import (
 
 // letters are the services that show two letters on purpose, each with why.
 var letters = map[string]string{
-	"tabnine": "its site shows no logo of its own any more, only a 16-pixel icon",
+	"1password":   "its site didn’t open to the browser the logos are taken with",
+	"anything":    "its site didn’t open to the browser the logos are taken with",
+	"legora":      "its site shows its name written out, and no symbol",
+	"mathpix":     "its logo is its name; the only symbol is a 48-pixel icon",
+	"reddit":      "its pictures didn’t open to the browser the logos are taken with",
+	"rime":        "its logo is its name, in a 48-pixel icon",
+	"rogo":        "its press page shows its name written out, and no symbol",
+	"soniox":      "its logo is its name written out, and we have no symbol of it",
+	"speak":       "its site shows its name written out, and no symbol",
+	"squarespace": "its logo is a plain black square, which alone looks like a missing picture",
+	"tabnine":     "its site shows no logo of its own any more, only a 16-pixel icon",
+	"vellum":      "its site shows its name written out, and no symbol",
+	"wix":         "its logo is its name written out, and we have no symbol of it",
+	"you-com":     "its site didn’t open to the browser the logos are taken with",
 }
 
 // otherLogos are the files that belong to no service: apps and chat tools.
-var otherLogos = []string{"discord", "goose", "kiro", "opencode", "slack", "vscode"}
+var otherLogos = []string{"goose", "kiro", "opencode", "vscode"}
 
 const logoSide, logoMost = 128, 6 << 10
 

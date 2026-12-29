@@ -68,6 +68,7 @@ func All() map[int64]migration.Migrate {
 		settleKey:             run(settle...),
 		incidentDeliveriesKey: run(incidentDeliveries...),
 		freeProPlacesKey:      run(freeProPlaces...),
+		otherCategoryKey:      run(otherCategory...),
 	}
 }
 
@@ -886,4 +887,12 @@ const alertEmailAtKey = 20261228010008
 
 var alertEmailAt = []string{
 	`ALTER TABLE users ADD COLUMN alert_email_at DATETIME(3) NULL AFTER alert_email`,
+}
+
+// otherCategoryKey adds the category of the big services outside the subject
+// of the site (see categoriesKey for what happens without it).
+const otherCategoryKey = 20261231010001
+
+var otherCategory = []string{
+	`ALTER TABLE services MODIFY category ENUM('llm-api','gateway','inference','coding','app','media','agents','infra','other') NOT NULL`,
 }

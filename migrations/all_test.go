@@ -17,7 +17,7 @@ import (
 
 // tested are the migrations of December 2026 and later that have a test of
 // their own below. A new one is added here with its test.
-var tested = map[int64]bool{weeklyKey: true, unreadKey: true, guestKey: true, ownersKey: true, issuesKey: true, myServicesKey: true, connectedAppsKey: true, serviceUsesKey: true, freeProKey: true, freeProPlacesKey: true, sitesKey: true, alertChoiceKey: true, alertHistoryKey: true, removedKey: true, profileKey: true, alertEmailKey: true, cancelAtEndKey: true, vendorKey: true, alertEmailAtKey: true, passwordsKey: true, lettersKey: true, passkeysKey: true, githubKey: true, offersKey: true, githubRemovalsKey: true, lettersOpenKey: true, writtenKey: true, sponsorsKey: true, sponsorChecksKey: true, freeProWordsKey: true, sponsorSeatsKey: true, appScopeKey: true, agentAccountsKey: true, settleKey: true, incidentDeliveriesKey: true}
+var tested = map[int64]bool{weeklyKey: true, unreadKey: true, guestKey: true, ownersKey: true, issuesKey: true, myServicesKey: true, connectedAppsKey: true, serviceUsesKey: true, freeProKey: true, freeProPlacesKey: true, sitesKey: true, alertChoiceKey: true, alertHistoryKey: true, removedKey: true, profileKey: true, alertEmailKey: true, cancelAtEndKey: true, vendorKey: true, alertEmailAtKey: true, passwordsKey: true, lettersKey: true, passkeysKey: true, githubKey: true, offersKey: true, githubRemovalsKey: true, lettersOpenKey: true, writtenKey: true, sponsorsKey: true, sponsorChecksKey: true, freeProWordsKey: true, sponsorSeatsKey: true, appScopeKey: true, agentAccountsKey: true, settleKey: true, incidentDeliveriesKey: true, otherCategoryKey: true}
 
 // The service a waitlist row asks about is a column added by a migration of
 // its own, with a key above the one that created the table. That migration
@@ -73,7 +73,7 @@ func TestServiceInterestIsANewMigration(t *testing.T) {
 		humanKey:         true,
 		privateStreakKey: true, reportedKey: true, dodoProviderKey: true, emailLimitsKey: true, deliveryIndexKey: true, categoriesKey: true, weeklyKey: true,
 		unreadKey: true, guestKey: true, ownersKey: true, issuesKey: true, myServicesKey: true, connectedAppsKey: true, serviceUsesKey: true,
-		alertChoiceKey: true, alertHistoryKey: true, removedKey: true, profileKey: true, alertEmailKey: true, cancelAtEndKey: true, vendorKey: true, alertEmailAtKey: true, sitesKey: true, freeProKey: true, freeProPlacesKey: true, passwordsKey: true, lettersKey: true, passkeysKey: true, githubKey: true, offersKey: true, githubRemovalsKey: true, lettersOpenKey: true, writtenKey: true, sponsorsKey: true, sponsorChecksKey: true, freeProWordsKey: true, sponsorSeatsKey: true, appScopeKey: true, agentAccountsKey: true, settleKey: true, incidentDeliveriesKey: true}
+		alertChoiceKey: true, alertHistoryKey: true, removedKey: true, profileKey: true, alertEmailKey: true, cancelAtEndKey: true, vendorKey: true, alertEmailAtKey: true, sitesKey: true, freeProKey: true, freeProPlacesKey: true, passwordsKey: true, lettersKey: true, passkeysKey: true, githubKey: true, offersKey: true, githubRemovalsKey: true, lettersOpenKey: true, writtenKey: true, sponsorsKey: true, sponsorChecksKey: true, freeProWordsKey: true, sponsorSeatsKey: true, appScopeKey: true, agentAccountsKey: true, settleKey: true, incidentDeliveriesKey: true, otherCategoryKey: true}
 
 	for k := range all {
 		if k > shipped && k != key && !later[k] {
@@ -456,6 +456,10 @@ func TestEveryCategoryIsAValueOfTheCategoryColumn(t *testing.T) {
 		t.Fatalf("there is no migration %d after %d", categoriesKey, deliveryIndexKey)
 	}
 
+	if _, ok := All()[otherCategoryKey]; !ok || otherCategoryKey <= sponsorSeatsKey {
+		t.Fatalf("there is no migration %d after %d", otherCategoryKey, sponsorSeatsKey)
+	}
+
 	for k := range All() {
 		if k > categoriesKey && !tested[k] {
 			t.Errorf("migration %d is newer than %d and has no test here", k, categoriesKey)
@@ -463,8 +467,8 @@ func TestEveryCategoryIsAValueOfTheCategoryColumn(t *testing.T) {
 	}
 
 	for _, c := range catalog.Categories {
-		if !strings.Contains(categories[0], "'"+string(c)+"'") {
-			t.Errorf("services.category does not take %q: %s", c, categories[0])
+		if !strings.Contains(otherCategory[0], "'"+string(c)+"'") {
+			t.Errorf("services.category does not take %q: %s", c, otherCategory[0])
 		}
 	}
 }

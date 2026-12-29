@@ -127,9 +127,9 @@ func TestOnlyWhatWeTrackIsPromised(t *testing.T) {
 	w, _ := site(t)
 
 	for name, tc := range map[string]struct{ body, want string }{
-		"/pricing":  {do(t, w.static_("pricing"), in{}).body, "Live status for every Super Intelligence service we track is free"},
+		"/pricing":  {do(t, w.static_("pricing"), in{}).body, "Live status for every service we track is free"},
 		"/tools":    {do(t, w.tools, in{}).body, "Live status for every Super Intelligence service we track: "},
-		"/llms.txt": {do(t, w.llms, in{}).body, "answers for every service we track;"},
+		"/llms.txt": {do(t, w.llms, in{}).body, "answers for every Super Intelligence service we track;"},
 	} {
 		if !strings.Contains(untied(tc.body), tc.want) {
 			t.Errorf("%s does not say %q", name, tc.want)

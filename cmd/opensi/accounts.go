@@ -298,7 +298,13 @@ func (a *accounts) wire(app *gofr.App, s settings, d account.Deps, st *store.Sto
 		// one that has drift scores already.
 		checked := drift.Services(b, s.getenv)
 
+		// Our own calls and endpoint checks can show a major outage that a
+		// status page can't.
+		ours := map[uint32]bool{}
+
 		for _, v := range eng.Snapshot().Services {
+			ours[v.Def.ID] = v.HasM
+
 			for _, m := range v.Models {
 				if m.HasDrift {
 					checked[v.Def.ID] = true
@@ -310,6 +316,8 @@ func (a *accounts) wire(app *gofr.App, s settings, d account.Deps, st *store.Sto
 		for _, def := range b.Catalog.Services {
 			ref := callable(def)
 			ref.Drift = checked[def.ID]
+			ref.NoMajor = noMajor(def, ours[def.ID])
+			ref.AllOut = majorOnlyAllOut(def, ours[def.ID])
 			out = append(out, ref)
 		}
 
@@ -423,6 +431,16 @@ func (a *accounts) wire(app *gofr.App, s settings, d account.Deps, st *store.Sto
 			})
 		},
 	})
+}
+
+// noMajor reports whether nothing we read of a service can show a major
+// outage: its status page can't, and we make no check of our own.
+func noMajor(def *catalog.Service, ownChecks bool) bool { return def.PageNeverMajor() && !ownChecks }
+
+// majorOnlyAllOut reports whether a major outage of a service is read only
+// when every part its status page lists is out.
+func majorOnlyAllOut(def *catalog.Service, ownChecks bool) bool {
+	return def.Official != nil && def.Official.MajorIfAllOut && !ownChecks
 }
 
 // callable is a service as the dashboard offers it for a check of the
@@ -1038,8 +1056,11 @@ const (
 // digestFacts is what the weekly email says about the seven days before to,
 // read from the snapshot: nothing here touches the database. Only what we
 // measured ourselves is in it, and generated data only when sample is set (an
-// operator's preview); the facts then say so and are never mailed.
+// operator's preview); the facts then say so and are never mailed. It is about
+// AI services: the big ones of other kinds stay out.
 func digestFacts(s *engine.Snapshot, from, to time.Time, sample bool) account.DigestFacts {
+	s = s.AI()
+
 	f := account.DigestFacts{From: from, To: to, Unread: incident.Covered(s.Unread, from, to), UnreadSince: s.UnreadSince}
 
 	defs := map[string]*catalog.Service{}

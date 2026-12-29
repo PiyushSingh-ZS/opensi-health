@@ -567,7 +567,7 @@ func (w *Web) useCases(p *Page) []howto {
 				"One directory lists Super Intelligence services and what they run on, such as cloud and developer platforms, with their status.",
 			}, Links: []guideLink{{catalog.CatInfra.Plural(), "/tools/infra"}, {catalog.CatLLM.Plural(), "/tools/llm-api"}}},
 			{Title: "Follow the RSS feeds", Text: []string{
-				"One feed has the newest incidents of every service, without long-running regional events. Each service also has its own, like the second address here.",
+				"One feed has the newest incidents of every Super Intelligence service, without long-running regional events. Each service also has its own, like the second address here.",
 			}, Blocks: []guideBlock{{Label: "Feeds", Text: base + "/rss/incidents.xml\n" + base + "/rss/openai.xml"}},
 				Links: []guideLink{{"Open the feed", "/rss/incidents.xml"}}},
 			{Title: "Read the status as JSON", Text: []string{
@@ -714,7 +714,7 @@ func (w *Web) useCases(p *Page) []howto {
 }
 
 // coverage is what the site watches, as the index of the guides says it.
-const coverage = "OpenSI Health covers Super Intelligence services and what they run on."
+const coverage = "OpenSI Health covers Super Intelligence services and what they run on, and the status of other big services beside them."
 
 // howtoKind is one of the two families of pages.
 type howtoKind struct {

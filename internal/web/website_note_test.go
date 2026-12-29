@@ -445,7 +445,7 @@ func TestAProviderWithNoSourceIsComingSoon(t *testing.T) {
 	}
 
 	// The home page counts what the board shows, and no more.
-	if want := fmt.Sprintf("Live status of %d artificial intelligence (AI) services", len(board)); !strings.Contains(home.body, want) {
+	if want := fmt.Sprintf("Live status of %d artificial intelligence (AI) services", len(boardOf(s.AI(), now, nil))); !strings.Contains(home.body, want) {
 		t.Errorf("the home page does not say %q", want)
 	}
 }

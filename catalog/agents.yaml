@@ -120,7 +120,7 @@
   product: Relevance AI agents
   category: agents
   aliases: [relevanceai, relevance]
-  official: { format: betterstack, url: "https://status.relevanceai.com/index.json", page: "https://status.relevanceai.com", covers: "Relevance AI and also groups for other companies’ models and services, so a problem there can show here" }
+  official: { format: betterstack, url: "https://status.relevanceai.com/index.json", page: "https://status.relevanceai.com", exclude_components: ["Anthropic", "OpenAI", "WorkOS", "Serper", "Modal", "Orb Billing", "Pipedream"] }
 
 - slug: vapi
   name: Vapi
@@ -128,7 +128,7 @@
   product: Vapi voice agents
   category: agents
   aliases: [vapi-ai]
-  official: { format: betterstack, url: "https://status.vapi.ai/index.json", page: "https://status.vapi.ai", covers: "Vapi and also Twilio, Telnyx and Vonage parts, so a problem there can show here" }
+  official: { format: betterstack, url: "https://status.vapi.ai/index.json", page: "https://status.vapi.ai", covers: "Vapi and also Twilio, Telnyx and Vonage parts, so a problem there can show here", exclude_components: ["OpenAI", "Anthropic", "Google Gemini", "Daily.co", "Cartesia", "Deepgram", "ElevenLabs", "Gladia", "Soniox"] }
 
 - slug: livekit
   name: LiveKit

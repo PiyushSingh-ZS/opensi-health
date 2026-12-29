@@ -47,6 +47,16 @@ func BadgeName(slug, value string) string {
 	return slug + " Super Intelligence status: " + value + " · OpenSI Health"
 }
 
+// badgeName is BadgeName for a service: one outside the subject is not said
+// to have a Super Intelligence status.
+func badgeName(v *engine.Service, slug, value string) string {
+	if big(v) {
+		return plainly(BadgeName(slug, value))
+	}
+
+	return BadgeName(slug, value)
+}
+
 // NamedBadge is Badge with a name other than its two visible words.
 func NamedBadge(label, value, colour, name string) []byte {
 	lw := 12 + 7*len(label)
@@ -82,7 +92,7 @@ func (w *Web) badge(ctx *gofr.Context) (any, error) {
 	if noSource(v) {
 		httpx.From(ctx).SetHeader("Cache-Control", "public, max-age=60")
 
-		return httpx.Bytes("image/svg+xml; charset=utf-8", NamedBadge(label, "coming soon", statusHex[status.NoData], BadgeName(label, "coming soon"))), nil
+		return httpx.Bytes("image/svg+xml; charset=utf-8", NamedBadge(label, "coming soon", statusHex[status.NoData], badgeName(v, label, "coming soon"))), nil
 	}
 
 	st := v.Status
@@ -95,7 +105,7 @@ func (w *Web) badge(ctx *gofr.Context) (any, error) {
 
 	value := strings.ToLower(st.Label())
 
-	return httpx.Bytes("image/svg+xml; charset=utf-8", NamedBadge(label, value, statusHex[st], BadgeName(label, value))), nil
+	return httpx.Bytes("image/svg+xml; charset=utf-8", NamedBadge(label, value, statusHex[st], badgeName(v, label, value))), nil
 }
 
 func (w *Web) embed(ctx *gofr.Context) (any, error) {
@@ -620,7 +630,8 @@ func (w *Web) feed(ctx *gofr.Context, path, title, link, desc string, only *uint
 		// listed on the pages, and are not sent to those who follow this
 		// service's incidents.
 		inc := row.I
-		if (only != nil && inc.ServiceID != *only) || inc.Detail.Other != "" || inc.Detail.LongRunning {
+		// The feed of all of them is the one of Super Intelligence services.
+		if (only == nil && s.Catalog() != nil && bigDef(s.Catalog().ServiceByID(inc.ServiceID))) || (only != nil && inc.ServiceID != *only) || inc.Detail.Other != "" || inc.Detail.LongRunning {
 			continue
 		}
 

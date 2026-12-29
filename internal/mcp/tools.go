@@ -57,9 +57,9 @@ var tools = []tool{
 	{
 		Name:  "list_services",
 		Title: "List services and their status",
-		Description: "Every model API, gateway, inference platform and app OpenSI Health watches, each with its status right now " +
+		Description: "Every model API, gateway, inference platform and app OpenSI Health watches, and the other big services (category other), each with its status right now " +
 			"and where that status comes from (official status page, our own checks, or both). " +
-			"A row with only a name, a status and a link is one whose official status page reports no problem. " +
+			"A row with no answer and no link is one whose official status page reports no problem, unless the list says that it shortened rows. " +
 			"Set problems_only to see only what is degraded or down. The whole list is long: for one service call get_status, which takes a name.",
 		InputSchema: map[string]any{
 			"type": "object",
@@ -355,7 +355,6 @@ type quiet struct {
 	Name     string `json:"name"`
 	Category string `json:"category"`
 	Status   string `json:"status"`
-	URL      string `json:"url"`
 }
 
 // row is a service in the list's structured content: in full unless its answer
@@ -364,7 +363,7 @@ type quiet struct {
 func row(snap *engine.Snapshot, v *engine.Service, o ServiceOut) any {
 	if v.Status == status.Operational && v.Source == engine.SourceOfficial && web.NothingElse(snap, v) && o.Covers == "" && o.LongRunning == nil &&
 		o.Answer == o.Name+"’s status page reports no problem" {
-		return quiet{o.Slug, o.Name, o.Category, o.Status, o.URL}
+		return quiet{o.Slug, o.Name, o.Category, o.Status}
 	}
 
 	return o
@@ -498,10 +497,12 @@ func (s *Server) listServices(raw json.RawMessage) toolResult {
 	snap := s.snapshot()
 
 	var (
-		b      strings.Builder
-		list   = []any{}
+		rows   []listRow
 		plain  int
 		bad, n int
+		// Of those, the big services outside the subject, counted apart as
+		// the pages count them.
+		otherBad, others int
 	)
 
 	for _, v := range snap.Services {
@@ -511,8 +512,17 @@ func (s *Server) listServices(raw json.RawMessage) toolResult {
 
 		n++
 
+		other := v.Def.Category == catalog.CatOther
+		if other {
+			others++
+		}
+
 		if v.Status.Bad() {
 			bad++
+
+			if other {
+				otherBad++
+			}
 		}
 
 		if a.ProblemsOnly && !v.Status.Bad() {
@@ -521,11 +531,20 @@ func (s *Server) listServices(raw json.RawMessage) toolResult {
 
 		o := s.serviceOut(snap, v, "", false)
 		o.Read = web.ReadAt(v)
-		r := row(snap, v, o)
-		list = append(list, r)
+		lr := listRow{full: row(snap, v, o), slug: o.Slug, name: o.Name, status: o.Status}
+		if v.Status.Bad() {
+			lr.bad, lr.title = true, rowTitle(v)
+		}
 
-		if _, ok := r.(quiet); ok {
+		level := v.Status.Label()
+
+		if _, ok := lr.full.(quiet); ok {
 			plain++
+
+			lr.quiet, lr.line = true, fmt.Sprintf("- %s (%s): %s\n", o.Name, o.Slug, level)
+			rows = append(rows, lr)
+
+			continue
 		}
 
 		also := ""
@@ -543,7 +562,8 @@ func (s *Server) listServices(raw json.RawMessage) toolResult {
 			covers = " " + covers
 		}
 
-		fmt.Fprintf(&b, "- %s (%s): %s%s.%s Source: %s.%s\n", o.Name, o.Slug, o.Answer, read, covers, o.CheckedBy, also)
+		lr.line = fmt.Sprintf("- %s (%s): %s%s.%s Source: %s.%s\n", o.Name, o.Slug, o.Answer, read, covers, o.CheckedBy, also)
+		rows = append(rows, lr)
 	}
 
 	verb := "have"
@@ -570,11 +590,21 @@ func (s *Server) listServices(raw json.RawMessage) toolResult {
 
 	head := fmt.Sprintf("%d of the %d services OpenSI Health watches%s %s a %sproblem right now.", bad, n, under, verb, wide)
 
+	// With both kinds in the list, each is counted by itself.
+	both := others > 0 && others < n
+	if both {
+		head = fmt.Sprintf("%d of the %d Super Intelligence services OpenSI Health watches %s a %sproblem right now, and %d of the %d other big services.",
+			bad-otherBad, n-others, pluralVerb(bad-otherBad), wide, otherBad, others)
+	}
+
 	switch {
 	case snap.MonitoringDegraded:
 		head = "Our own monitoring is running late, so we can’t tell right now. The official status pages still say what they say."
 	case a.ProblemsOnly && bad == 0:
 		head = "No service OpenSI Health watches" + under + " has a " + wide + "problem right now."
+		if both {
+			head = "No Super Intelligence service OpenSI Health watches has a " + wide + "problem right now, and none of the other big services."
+		}
 		if unread > 0 {
 			head = "No " + wide + "problem in what we could read" + under + "."
 		}
@@ -588,15 +618,123 @@ func (s *Server) listServices(raw json.RawMessage) toolResult {
 		head += " This instance shows sample data, not real readings."
 	}
 
-	says := head
-	if plain > 0 {
-		says += " Where a row has only a name, a status and a link, its official status page reports no problem; get_status says when we read it."
+	// Long, the list is cut off by the app that reads it: then first the rows
+	// with a problem are shortened, and if that is not enough every row that
+	// says more than that the page reports no problem. No service is left out.
+	for level := 0; ; level++ {
+		says := head
+
+		// Once rows that say more are shortened too, a row with only a name and
+		// the status operational says no such thing.
+		if plain > 0 && level < len(shortened)-1 {
+			says += "\nA service given with only its name and with the status operational has an official status page that reports no problem; get_status says when we read it, " +
+				"and its page here is " + s.BaseURL + "/status/ followed by its slug."
+		}
+
+		if level > 0 {
+			says += "\n" + strings.ReplaceAll(shortened[level], "{base}", s.BaseURL)
+		}
+
+		var lines strings.Builder
+
+		list := []any{}
+
+		for _, r := range rows {
+			full, line := r.at(level)
+			list = append(list, full)
+			lines.WriteString(line)
+		}
+
+		data := map[string]any{
+			answerKey: says, "watched": n, "generated_at": snap.At, "monitoring_degraded": snap.MonitoringDegraded, "sample_data": snap.Sample,
+			"with_problems": bad, "services": list,
+		}
+		out := says + "\n\n" + lines.String()
+
+		if level == len(shortened)-1 || len(out) <= listRoom && jsonLen(data) <= listRoom {
+			return text(out, data)
+		}
+	}
+}
+
+// pluralVerb is "has" for one and "have" for any other count.
+func pluralVerb(n int) string {
+	if n == 1 {
+		return "has"
 	}
 
-	return text(head+"\n\n"+b.String(), map[string]any{
-		answerKey: says, "watched": n, "generated_at": snap.At, "monitoring_degraded": snap.MonitoringDegraded, "sample_data": snap.Sample,
-		"with_problems": bad, "services": list,
-	})
+	return "have"
+}
+
+// listRoom is how many bytes each part of the list may take: Claude cut off
+// the 55 KB it was before, with 197 services.
+const listRoom = 35_000
+
+// shortened says what was left out of the rows at each step.
+var shortened = []string{
+	"",
+	"To keep this list short enough to be read whole, a service with a problem is given with only its slug, name, status and the title of its incident. " +
+		"get_status with its slug says the rest, and list_services with problems_only or category gives a shorter list.",
+	"To keep this list short enough to be read whole, rows are given with only slug, name and status, and the title of an incident where there is a problem. " +
+		"A service may have more to say than its status: get_status with a slug says all of it, its page here is {base}/status/ followed by the slug, " +
+		"and list_services with problems_only or category gives a shorter list.",
+}
+
+// listRow is one service of the list before it is known how short the rows
+// must be.
+type listRow struct {
+	full                      any
+	line                      string
+	slug, name, status, title string
+	bad, quiet                bool
+}
+
+// brief is a row shortened to fit.
+type brief struct {
+	Slug   string `json:"slug"`
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Title  string `json:"incident_title,omitempty"`
+}
+
+// at is the row and its line of text at a step of shortening.
+func (r listRow) at(level int) (any, string) {
+	if r.quiet || level == 0 || level == 1 && !r.bad {
+		return r.full, r.line
+	}
+
+	line := fmt.Sprintf("- %s (%s): %s", r.name, r.slug, r.status)
+	if r.title != "" {
+		line += ": " + r.title
+	}
+
+	return brief{r.slug, r.name, r.status, r.title}, line + "\n"
+}
+
+// titleRoom is how many characters of an incident's title a short row holds.
+const titleRoom = 80
+
+// rowTitle is the title of the incident a service's page reports now.
+func rowTitle(v *engine.Service) string {
+	t := v.OfficialTitle
+	if t == "" && v.Open != nil {
+		t = v.Open.Detail.OfficialTitle
+	}
+
+	if r := []rune(t); len(r) > titleRoom {
+		t = string(r[:titleRoom]) + "…"
+	}
+
+	return t
+}
+
+func jsonLen(v any) int {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return 0
+	}
+
+	return len(b)
 }
 
 func known(c string) bool {

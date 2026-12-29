@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -115,6 +116,25 @@ func digestFixture() *engine.Snapshot {
 }
 
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
+
+// The weekly email is about AI services: an outage of one of the big services
+// of other kinds is not in it, and changes no figure.
+func TestDigestLeavesTheBigServicesOut(t *testing.T) {
+	want := digestFacts(digestFixture(), digestFrom, digestTo, false)
+
+	s := digestFixture()
+	slack := &engine.Service{Def: &catalog.Service{ID: 77, Slug: "slack", Name: "Slack", Category: catalog.CatOther}}
+	slack.Days = s.Services[0].Days
+	s.Services = append(s.Services, slack)
+	s.Incidents = append([]*incident.Incident{{
+		ID: 9, ServiceID: 77, Service: "slack", ServiceName: "Slack",
+		Severity: status.Major, Current: status.Major, StartedAt: digestTo.Add(-2 * time.Hour),
+	}}, s.Incidents...)
+
+	if got := digestFacts(s, digestFrom, digestTo, false); !reflect.DeepEqual(got, want) {
+		t.Errorf("with a big service down the email says\n%+v\nwant\n%+v", got, want)
+	}
+}
 
 // The email's figures are the fixture's: which incidents, how long, which
 // lead, whose uptime is lowest and highest, who is fastest. Nothing generated

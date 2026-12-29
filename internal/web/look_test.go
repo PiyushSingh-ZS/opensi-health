@@ -193,8 +193,8 @@ func TestAServiceWithNoReadingShowsNone(t *testing.T) {
 	city, _, _ = strings.Cut(city, "</script>")
 
 	var lights []cityLight
-	if err := json.Unmarshal([]byte(city), &lights); err != nil || len(lights) != len(listed(s)) || len(lights) < 10 {
-		t.Errorf("the city beside the sign-in has %d buildings for %d services with a status (%v)", len(lights), len(listed(s)), err)
+	if err := json.Unmarshal([]byte(city), &lights); err != nil || len(lights) != len(listed(s.AI())) || len(lights) < 10 {
+		t.Errorf("the city beside the sign-in has %d buildings for %d services with a status (%v)", len(lights), len(listed(s.AI())), err)
 	}
 
 	body := do(t, w.tools, in{}).body

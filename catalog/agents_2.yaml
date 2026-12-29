@@ -46,7 +46,8 @@
   product: Gumloop
   category: agents
   aliases: [gumloop-ai]
-  official: { format: incidentio, url: "https://status.gumloop.com/api/v2/summary.json", page: "https://status.gumloop.com" }
+  official: { format: incidentio, url: "https://status.gumloop.com/api/v2/summary.json", page: "https://status.gumloop.com",
+    exclude_components: ["OpenAI", "Anthropic", "Cerebras", "DeepSeek"] }
 
 - slug: stackai
   name: StackAI

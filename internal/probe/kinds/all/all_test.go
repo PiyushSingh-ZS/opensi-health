@@ -71,8 +71,8 @@ func TestEmbeddedCatalog(t *testing.T) {
 	// reason: it is a component of its own on Anthropic's status page, with
 	// a state of its own, and so are Codex on OpenAI's and
 	// the Grok app on xAI's.
-	if len(c.Services) != 200 {
-		t.Errorf("services = %d, want 200", len(c.Services))
+	if len(c.Services) != 287 {
+		t.Errorf("services = %d, want 287", len(c.Services))
 	}
 
 	perCategory := map[catalog.Category]int{}
@@ -89,8 +89,8 @@ func TestEmbeddedCatalog(t *testing.T) {
 	}
 
 	want := map[catalog.Category]int{
-		catalog.CatLLM: 16, catalog.CatGateway: 6, catalog.CatInference: 37, catalog.CatCoding: 18,
-		catalog.CatApp: 26, catalog.CatMedia: 26, catalog.CatAgents: 47, catalog.CatInfra: 24,
+		catalog.CatLLM: 16, catalog.CatGateway: 7, catalog.CatInference: 40, catalog.CatCoding: 26,
+		catalog.CatApp: 39, catalog.CatMedia: 36, catalog.CatAgents: 64, catalog.CatInfra: 28, catalog.CatOther: 31,
 	}
 
 	for cat, n := range want {

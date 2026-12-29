@@ -252,7 +252,7 @@ func TestAListRowIsShortOnlyWhenItsAnswerIsThePlainOne(t *testing.T) {
 	plain := ServiceOut{Slug: "a", Name: "Acme", Category: "app", Status: "operational", Answer: "Acme’s status page reports no problem",
 		URL: "https://opensi.health/status/a"}
 
-	if r, ok := row(quietDay, v, plain).(quiet); !ok || r != (quiet{"a", "Acme", "app", "operational", "https://opensi.health/status/a"}) {
+	if r, ok := row(quietDay, v, plain).(quiet); !ok || r != (quiet{"a", "Acme", "app", "operational"}) {
 		t.Errorf("a plain row: %+v", row(quietDay, v, plain))
 	}
 
@@ -310,10 +310,6 @@ func TestAMistypedNameIsOfferedTheNearOne(t *testing.T) {
 		t.Errorf("get_impact: %q", c.text())
 	}
 }
-
-// listRoom is how many bytes the whole list may take: Claude cut off the 55 KB
-// it was before, with 197 services.
-const listRoom = 35_000
 
 // The shipped catalog on a quiet day, as an app reads it.
 func TestTheWholeListFitsInAnAnswer(t *testing.T) {

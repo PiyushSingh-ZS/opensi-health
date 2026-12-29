@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -73,6 +74,36 @@ type Totals struct {
 
 // Bad is the number of services that are not operational.
 func (t Totals) Bad() int { return t.Degraded + t.Partial + t.Major }
+
+// totalsOf counts services by their status now.
+func totalsOf(list []*Service) Totals {
+	var t Totals
+
+	for _, v := range list {
+		switch v.Status {
+		case status.NoData:
+			t.NoData++
+		case status.Operational:
+			t.Operational++
+		case status.Degraded:
+			t.Degraded++
+		case status.Partial:
+			t.Partial++
+		case status.Major:
+			t.Major++
+		}
+
+		if v.Status != status.NoData {
+			t.Monitored++
+		}
+
+		if v.Status.Bad() && (t.Worst == nil || v.Status > t.Worst.Status) {
+			t.Worst = v
+		}
+	}
+
+	return t
+}
 
 // Service is the view of one service.
 type Service struct {
@@ -446,4 +477,44 @@ func (v *Service) WeCall() string {
 	}
 
 	return "we call"
+}
+
+// AI is the snapshot without the big services outside the subject of the site
+// (catalog.CatOther). The home page, the share picture, the incident feed and
+// the reports speak of Super Intelligence services and count only those. It is
+// s itself where the catalog has no other. A service is still found by name.
+func (s *Snapshot) AI() *Snapshot {
+	other := func(v *Service) bool { return v.Def.Category == catalog.CatOther }
+	if !slices.ContainsFunc(s.Services, other) && !slices.ContainsFunc(s.Waiting, other) {
+		return s
+	}
+
+	c := *s
+	c.public, c.full = nil, nil
+
+	ids := map[uint32]bool{}
+
+	for _, list := range [][]*Service{s.Services, s.Waiting} {
+		for _, v := range list {
+			if other(v) {
+				ids[v.Def.ID] = true
+			}
+		}
+	}
+
+	c.Services = slices.DeleteFunc(slices.Clone(s.Services), other)
+	c.Waiting = slices.DeleteFunc(slices.Clone(s.Waiting), other)
+
+	of := func(inc *incident.Incident) bool { return ids[inc.ServiceID] }
+	c.Incidents = slices.DeleteFunc(slices.Clone(s.Incidents), of)
+	c.Others = slices.DeleteFunc(slices.Clone(s.Others), of)
+	c.LongRunning = slices.DeleteFunc(slices.Clone(s.LongRunning), of)
+	c.Totals = totalsOf(c.Services)
+
+	// A public snapshot counts no service without data (see Public).
+	if s.full != nil {
+		c.Totals.NoData, c.full = 0, s.full.AI()
+	}
+
+	return &c
 }

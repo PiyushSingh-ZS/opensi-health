@@ -561,7 +561,7 @@ img.app-mark { flex: none; display: block; border-radius: 22%; background: #fff;
 .basis { display: grid; gap: 8px; color: var(--sub); } .basis p { max-width: 80ch; }
 /* the services people look at most, in the tiles of the services page */
 .home-services { display: grid; gap: 40px; } .home-services-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 24px 40px; } .home-services .find { flex: 0 1 360px; } @media (min-width: 1160px) { .home-services .find { display: none; } /* the header has it */ } .home-services > .go { justify-self: start; }
-.home + .ad:empty { display: none; }
+.home + .ad:empty { display: none; } .home-more { margin-top: -16px; line-height: 1.6; color: var(--sub); }
 /* without the picture (no script) the words stand alone */
 .first:has(> .city[data-off]) { min-height: 0; } .first:has(> .city[data-off]) .first-text { width: min(100%, 640px); } @media (scripting: none) { .city { display: none; } }
 @media (max-width: 1159px) { .first-text { width: 440px; } }

@@ -178,3 +178,27 @@ func TestOurDescriptionsAreKnownAsOurs(t *testing.T) {
 		}
 	}
 }
+
+// A product the dashboard now files under another id is not read as fine.
+func TestAWorkspaceProductUnderAnotherIDIsNotReadAsFine(t *testing.T) {
+	inc := func(id, begin, end string) string {
+		return `{"id":"x` + id + begin + `","begin":"` + begin + `","end":"` + end + `","external_desc":"Mail is slow","status_impact":"SERVICE_DISRUPTION",` +
+			`"affected_products":[{"title":"Gmail","id":"` + id + `"}]}`
+	}
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	old, recent := "2026-10-01T10:00:00Z", "2026-12-29T10:00:00Z"
+
+	for name, c := range map[string]struct{ list, want string }{
+		"open under another id":       {inc("new", recent, ""), probe.OfficialUnknown},
+		"over under another id":       {inc("new", recent, recent), probe.OfficialUnknown},
+		"moved since ours":            {inc("ours", old, old) + "," + inc("new", recent, ""), probe.OfficialUnknown},
+		"ours is the one in use":      {inc("new", old, old) + "," + inc("ours", recent, ""), probe.OfficialPartial},
+		"ours is open, a later other": {inc("ours", old, "") + "," + inc("new", recent, ""), probe.OfficialPartial},
+		"nothing of it in the list":   {"", probe.OfficialOperational},
+	} {
+		got, err := parse("gworkspace", []byte("["+c.list+"]"), "ours", now, whose{products: []string{"google-mail", "gmail"}})
+		if err != nil || got.State != c.want {
+			t.Errorf("%s: %q, %v; want %q", name, got.State, err, c.want)
+		}
+	}
+}

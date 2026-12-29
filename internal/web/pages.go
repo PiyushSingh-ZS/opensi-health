@@ -608,6 +608,7 @@ func (w *Web) status(ctx *gofr.Context) (any, error) {
 		// An alias renders the same page; the canonical URL points at the slug.
 		p.Canonical = w.BaseURL + "/status/" + v.Def.Slug
 		p.NoIndex = !statusIndexed(p.S, v)
+		p.about(v)
 
 		if hasText(p.S, v) {
 			p.Markdown = p.Canonical + ".md"
@@ -1278,6 +1279,8 @@ func (w *Web) isDown(ctx *gofr.Context) (any, error) {
 			return "", nil, w.unknown(slug)
 		}
 
+		p.about(v)
+
 		// own is the slug this page is indexed under. A plain alias is
 		// another address of the service's page. A named alias (ChatGPT)
 		// is a search of its own: its page is its own canonical, under its
@@ -1696,10 +1699,15 @@ func (w *Web) tools(ctx *gofr.Context) (any, error) {
 		path := "/tools"
 		// The board lists every service. It does not measure every one, and
 		// the heading does not say so.
-		heading, title := "Every Super Intelligence service we track, on one live board", "Super Intelligence status directory"+brand
+		heading, title := "Every service we track, on one live board", "Super Intelligence status directory"+brand
 		// The first words are the owner's; the rest says which signal covers what.
 		pub, cost := w.Engine.Snapshot().Public(), w.Config.Get().Cost
-		lede := "Live status for every Super Intelligence service we track: model APIs, gateways, and the apps and tools you use every day. " + w.whatWeDo(pub) + mutePages(pub, "")
+		lede := "Live status for every Super Intelligence service we track: model APIs, gateways, and the apps and tools you use every day. "
+		if names := bigOnes(pub); names != "" {
+			lede += "Other big services, such as " + names + ", are in a group of their own. "
+		}
+
+		lede += w.whatWeDo(pub) + mutePages(pub, "")
 		desc := "Live Super Intelligence (AI) status of APIs, gateways, inference platforms and apps, from official status pages and our own checks."
 
 		if cat != "" {
@@ -1729,6 +1737,7 @@ func (w *Web) tools(ctx *gofr.Context) (any, error) {
 		}
 
 		p := w.page(title, desc, path)
+		p.Plain = cat == catalog.CatOther
 		p.Nav, p.OwnSearch, p.Live, p.LiveURL = "tools", true, true, path
 
 		// A category gets a tab only when it has a service to list.
@@ -1772,6 +1781,10 @@ func (w *Web) tools(ctx *gofr.Context) (any, error) {
 		}
 
 		tiles := troubleFirst(tilesOf(items, p.Now, notes))
+		if cat == "" {
+			tiles = subjectFirst(tiles)
+		}
+
 		for _, t := range tiles {
 			v := t.V
 
@@ -2086,7 +2099,12 @@ func (w *Web) incidents(ctx *gofr.Context) (any, error) {
 		since := watchedSince(p.S)
 		period := incidentsPeriod(since, p.Now)
 		rows := byShownStart(incidentRows(p.S))
-		p.Desc = incidentsLead("Super Intelligence (AI)", period, rows)
+		subject := "Super Intelligence"
+		if bigOnes(p.S) != "" {
+			subject = "Super Intelligence and other"
+		}
+
+		p.Desc = incidentsLead(strings.Replace(subject, "Intelligence", "Intelligence (AI)", 1), period, rows)
 
 		// A narrowed list is a view of the list, not a page of its own.
 		if filter.Any() {
@@ -2142,7 +2160,7 @@ func (w *Web) incidents(ctx *gofr.Context) (any, error) {
 			noticed = leads(early, 3)
 		}
 
-		p.D = map[string]any{"Long": long, "LongRule": longRule, "Leads": noticed, "Pager": pager, "Open": open, "Days": byDay(past, p.Now), "Filter": filterForm(p.S, filter), "Lead": incidentsLead("Super Intelligence", period, rows), "Since": heading,
+		p.D = map[string]any{"Long": long, "LongRule": longRule, "Leads": noticed, "Pager": pager, "Open": open, "Days": byDay(past, p.Now), "Filter": filterForm(p.S, filter), "Lead": incidentsLead(subject, period, rows), "Since": heading,
 			"Unread": incidentsUnread(p.S, since, p.Now), "Report": w.Config.Get().Cost.Flags.Crowd}
 
 		return "incidents", p, nil
@@ -2400,6 +2418,8 @@ func (w *Web) incident(ctx *gofr.Context) (any, error) {
 		if inc == nil {
 			return "", nil, httpx.NotFound("There is no incident with that number.")
 		}
+
+		p.about(p.S.Service(inc.Service))
 
 		name, title := shownIncident(p.S, inc)
 		own := title

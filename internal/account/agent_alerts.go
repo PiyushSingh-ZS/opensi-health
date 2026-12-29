@@ -582,6 +582,12 @@ type AlertAbout struct {
 	// Quiet: the plan does not cover it. Nowhere: no place it goes to works.
 	Quiet, Nowhere bool
 	To             string
+	// Never: it is for major outages only, and nothing we read of the service
+	// can show one.
+	Never bool
+	// Rare: it is for major outages only, and the status page shows one only
+	// when every part is out.
+	Rare bool
 	// Mail: a working place it goes to is email. OnlyMail: every one is.
 	Mail, OnlyMail bool
 }
@@ -649,6 +655,8 @@ func (h *Handlers) MyAlerts(ctx context.Context, s *Session) (AlertsNow, error) 
 		}
 
 		a := AlertAbout{Service: refs[i], From: alertFrom(status.Status(r.MinSeverity)), Paused: !r.Enabled, Quiet: quiet[r.ID]}
+		a.Never = refs[i].NoMajor && status.Status(r.MinSeverity) == status.Major
+		a.Rare = refs[i].AllOut && status.Status(r.MinSeverity) == status.Major
 		a.To, _ = sentTo(r.Channels, chans)
 
 		goes := slices.DeleteFunc(reached(chans), func(c store.AlertChannel) bool { return r.Channels != nil && !slices.Contains(r.Channels, c.ID) })
@@ -660,7 +668,7 @@ func (h *Handlers) MyAlerts(ctx context.Context, s *Session) (AlertsNow, error) 
 			a.To = "Nowhere"
 		}
 
-		out.Reaches = out.Reaches || !a.Paused && !a.Quiet && !a.Nowhere
+		out.Reaches = out.Reaches || !a.Paused && !a.Quiet && !a.Nowhere && !a.Never
 		out.Alerts = append(out.Alerts, a)
 	}
 

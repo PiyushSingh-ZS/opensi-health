@@ -3,6 +3,7 @@ package web
 import (
 	"html"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -58,12 +59,16 @@ func TestEveryPageReadsCleanly(t *testing.T) {
 	// The names of the services themselves (a monitor's name, such as
 	// "Official status page", is ours and is an ordinary phrase).
 	proper := []string{"OpenSI"}
+
+	// These names are everyday words too, and stand in our sentences as such.
+	words := []string{"anything", "bubble", "dust", "extend", "factory", "freed", "plain", "speak"}
+
 	for _, s := range w.Config.Get().Catalog.Services {
 		proper = append(proper, s.Name, s.ShortName())
 	}
 
 	for _, n := range proper {
-		if lower := strings.ToLower(n); lower != n && len(n) > 3 {
+		if lower := strings.ToLower(n); lower != n && len(n) > 3 && !slices.Contains(words, lower) {
 			names = append(names, regexp.MustCompile(`(^|[^\w/.@-])`+regexp.QuoteMeta(lower)+`($|[^\w/.-])`))
 		}
 	}

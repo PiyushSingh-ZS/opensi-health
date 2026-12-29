@@ -540,6 +540,8 @@ func (w *Web) outages(ctx *gofr.Context) (any, error) {
 
 		v := p.S.Service(main)
 
+		p.about(v)
+
 		o, ok := outagesOf(p.S, v, p.Now)
 		if !ok && noSource(v) {
 			return "", nil, w.unknown(slug)
@@ -960,6 +962,7 @@ var fastestKinds = map[catalog.Category]string{
 	catalog.CatMedia:     "voice, image and video API",
 	catalog.CatAgents:    "agent and context tool",
 	catalog.CatInfra:     "cloud and data service",
+	catalog.CatOther:     "big service",
 }
 
 // fastIn is the ranking of one region narrowed to one category, or nil when
