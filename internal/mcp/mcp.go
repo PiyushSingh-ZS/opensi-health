@@ -14,7 +14,8 @@
 //     and each says so in its annotations. The tools of a person's own
 //     projects answer 401 without a token, act for that person alone, and
 //     delete nothing. One tool more opens an account for an agent that is
-//     alone, where that is switched on (signup.go).
+//     alone, where that is switched on (signup.go). The site's operators have
+//     two of their own, which nobody else is told of (operator.go).
 //  2. It says where an answer comes from in the words the pages use: the
 //     official status page is named as such, and a check that an API
 //     endpoint answers is never called a model call.
@@ -224,6 +225,10 @@ func (s *Server) Post(ctx *gofr.Context) (any, error) {
 			"This connection may not use alerts yet. Ask the user to connect OpenSI Health again in this app, and to press Allow.")})
 	}
 
+	if errors.Is(rerr, errAllowPro) {
+		return s.refusePro(ex, m.ID)
+	}
+
 	var rpc *rpcError
 	if errors.As(rerr, &rpc) {
 		return answer(ex, http.StatusOK, reply{ID: m.ID, Error: rpc})
@@ -344,7 +349,12 @@ func (s *Server) call(ctx context.Context, m message) (any, error) {
 	case "ping":
 		return struct{}{}, nil
 	case "tools/list":
-		return map[string]any{"tools": s.tools(ctx)}, nil
+		list, err := s.toolsFor(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		return map[string]any{"tools": list}, nil
 	case "tools/call":
 		var p struct {
 			Name      string          `json:"name"`
@@ -413,6 +423,10 @@ func (s *Server) call(ctx context.Context, m message) (any, error) {
 
 		run, ok := handlers[p.Name]
 		if !ok {
+			if out, ours, err := s.callOperator(ctx, p.Name, p.Arguments); ours {
+				return out, err
+			}
+
 			return nil, &rpcError{codeInvalidParams, "unknown tool " + p.Name + "; call tools/list"}
 		}
 

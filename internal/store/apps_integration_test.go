@@ -342,6 +342,69 @@ func TestSweepDropsWhatExpired(t *testing.T) {
 	}
 }
 
+// The last access tokens of a connection that may give Pro are kept a month
+// after they ran out, to tell its app to renew; they open nothing.
+func TestSweepKeepsWhatSaysRenew(t *testing.T) {
+	t.Parallel()
+
+	s, db := itStore(t)
+	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	user, team := itTeam(t, s, "ada@example.com", "free")
+
+	itGrant(t, s, user, team, "plain", now)
+	pro := itGrant(t, s, user, team, "pro", now)
+	itDo(t, db, `UPDATE app_grants SET scope = 'projects alerts free_pro' WHERE id = ?`, pro)
+	almost := itGrant(t, s, user, team, "almost", now)
+	itDo(t, db, `UPDATE app_grants SET scope = 'projects not_free_pro' WHERE id = ?`, almost)
+
+	ended := func(token string, at time.Time) string {
+		t.Helper()
+
+		email, scope, ok, err := s.AppTokenEnded(itCtx, itHash(token), at)
+		if err != nil || ok != (email != "") {
+			t.Fatalf("%s: %q %q %v %v", token, email, scope, ok, err)
+		}
+
+		return email + " " + scope
+	}
+
+	if got := ended("proaccess", now); got != " " {
+		t.Errorf("a token that works ended: %q", got)
+	}
+
+	later := now.Add(2 * time.Hour)
+	if err := s.SweepApps(itCtx, later); err != nil {
+		t.Fatal(err)
+	}
+
+	for token, want := range map[string]string{"proaccess": "ada@example.com projects alerts free_pro", "procode": " ", "prorefresh": " ", "plainaccess": " ", "almostaccess": " ", "x": " "} {
+		if got := ended(token, later); got != want {
+			t.Errorf("%s: %q, want %q", token, got, want)
+		}
+	}
+
+	if itReads(t, s, "proaccess", later) || !itReads(t, s, "prorefresh", later) {
+		t.Error("the token that ran out opens something, or the one that renews it doesn't")
+	}
+
+	if err := s.SweepApps(itCtx, now.AddDate(0, 1, 1)); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := ended("proaccess", now.AddDate(0, 1, 1)); got != " " {
+		t.Errorf("after a month: %q", got)
+	}
+
+	// The refresh token goes after its 90 days, and the connection with it.
+	if err := s.SweepApps(itCtx, now.AddDate(0, 0, 91)); err != nil {
+		t.Fatal(err)
+	}
+
+	if n := itCount(t, db, `SELECT COUNT(*) FROM app_grants`); n != 0 {
+		t.Errorf("%d connections left", n)
+	}
+}
+
 // Whatever goes first, the person or the team, no token opens anything after.
 func TestConnectionsGoWithThePersonAndTheTeam(t *testing.T) {
 	t.Parallel()

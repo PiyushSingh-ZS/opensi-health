@@ -48,6 +48,7 @@ import (
 	"github.com/opensi-health/opensi-health/internal/sched"
 	"github.com/opensi-health/opensi-health/internal/seed"
 	"github.com/opensi-health/opensi-health/internal/store"
+	"github.com/opensi-health/opensi-health/internal/usage"
 	"github.com/opensi-health/opensi-health/internal/vendor"
 	"github.com/opensi-health/opensi-health/internal/vitals"
 	"github.com/opensi-health/opensi-health/internal/web"
@@ -410,6 +411,7 @@ func serve() {
 	// Page opens and searches, counted in memory beside the snapshot and
 	// written by the writer: no request waits for MySQL.
 	interest := engine.NewInterest()
+	used := usage.New(s.baseURL, now)
 	writer := &store.Writer{
 		Store: st, History: history, Crowd: crowd, Guard: guard, Interest: interest,
 		Catalog: func() *catalog.Catalog { return holder.Get().Catalog },
@@ -507,6 +509,8 @@ func serve() {
 	// account services are built from, and stated once in the log.
 	acctDeps := account.ConfigFrom(app.Config, app.Logger())
 	mine = newPrivate(app, s, &acctDeps, st, acct, now)
+	ours := oursIn(&acctDeps, s.baseURL)
+	acctDeps.Here, acctDeps.Did = whoIsHere(used, ours), used.Did
 	caps := acctDeps.Capabilities()
 
 	log.Infof("%s", capabilityLine(caps))
@@ -533,6 +537,7 @@ func serve() {
 		HostedBy: app.Config.Get("HOSTED_BY"), MailVia: mailVia(caps),
 		Busy:         watch.Last,
 		IngestSecret: s.ingestSecret, Simulated: s.simulate, Reports: reports, Interest: interest, Visitor: visitor,
+		Usage: usedBy(st, ours, now), Did: used.Did,
 		Caps: caps, PrivateChecks: mine.load(), Launch: acct.launch, CompareMinDays: web.RankMinDays,
 		Sites: tracked, SitesPublic: s.sitesPublic, SitesPrivate: s.sitesPrivate, Root: root,
 		PostHogKey: tracker.Key, PostHogHost: tracker.Host, PostHogAssets: tracker.AssetHost(), PostHogProxy: analyticsPath, Track: tracker.Capture,
@@ -548,6 +553,8 @@ func serve() {
 
 	app.UseMiddleware(health.Middleware(now))
 	harden(app, s, site, tracker, acct.takesLogos)
+	// Inside httpx.Middleware, which reads the request it counts.
+	app.UseMiddleware(used.Middleware)
 	acct.wire(app, s, acctDeps, st, holder, guard, site, eng, now, uplink)
 	// Known only once there is a dispatcher to prove a place with.
 	site.AgentSignup = acct.agentSignup()
@@ -700,6 +707,11 @@ func serve() {
 		}
 
 		acct.everyMinute(ctx)
+
+		// Last: what is only counted waits for what is sent.
+		if err := used.Flush(ctx, st); err != nil {
+			ctx.Logger.Errorf("flush the count of what is used: %v", err)
+		}
 	})
 
 	// The checks of customers' own calls have a job of their own: one that
@@ -750,6 +762,14 @@ func serve() {
 		if s.sitesPublic {
 			tracked.Flush(ctx)
 		}
+
+		// The count of what is used goes after the monitoring data, however
+		// that went: it never takes their time.
+		defer func() {
+			if err := lastCount(job, used, st); err != nil {
+				job.Logger.Errorf("last flush of the count of what is used: %v", err)
+			}
+		}()
 
 		// The minute in progress goes too: nothing more will arrive for it.
 		// A flush that finds the minute's own flush still running does
@@ -853,6 +873,10 @@ func serve() {
 		// Page counts are kept as long as single check results are.
 		if err := st.PruneInterest(ctx, t, s.retention); err != nil {
 			ctx.Logger.Errorf("prune page counts: %v", err)
+		}
+
+		if err := st.PruneUsage(ctx, t); err != nil {
+			ctx.Logger.Errorf("prune the counts of what is used: %v", err)
 		}
 
 		// Alerts without an account that stopped long ago.

@@ -768,6 +768,20 @@ table `free_pro`).
 | 10 at once (`FREE_PRO_LIMIT`), or the number an admin sets on the page (`free_pro_places`) | A free place costs email, not money, and some of a day's emails have to stay for everybody else. Those accounts use the day's alert emails as paying ones do, except for the last 15, which stay for who pays (`notify.PaidReserve`; whether a team pays is read only once the others are used). So more places leave fewer for everybody, and none of them takes a paying account's. The page says so. A lower number ends nobody's Pro |
 | A row is deleted a year after it ended, and with the account | It holds an address and a note |
 
+### From an AI app
+
+An operator can give it from an app they connected (`internal/account/freepro_app.go`,
+the tools `pro_waitlist` and `give_pro`).
+
+| Decision | Why |
+| --- | --- |
+| A tick of its own on the page that connects an app, empty each time | A connection from before, or one made in a hurry, gains nothing by itself |
+| To everybody else the tools are unknown ones | There is nothing for them to ask for |
+| Two calls, and a code that gives what it was shown with | An app has no page of ours where a person presses a button. A list, a day or an email that changed since is shown again and gives nothing |
+| An app sees the ends of each address, of its domain too, and the row's number | The addresses were given to us and not to the maker of an app. Who it is exactly stands on the waitlist page. What a stranger typed as an address can't speak to the app either |
+| The limits, who is left out, the emails and the log are the page's | It is the same code. The log names the app |
+| An access token of such a connection is kept for a month after it ran out | It opens nothing. With it the app is told to renew it when it asks what tools there are, instead of getting the short list |
+
 ### Rollback
 
 Before a rollback that lasts past a free Pro's last day, set the teams that have Pro for free to Free by hand (`teams.plan`, for each `free_pro` row with `raised` and no `ended_at` whose team's plan is `pro` and has no subscription that is active, trialing, past_due or pending): an older version does not end it.

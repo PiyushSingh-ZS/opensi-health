@@ -1,0 +1,63 @@
+{{define "content"}}
+{{$d := .D}}
+<div class="ph"><div><span class="over">Admin</span><h1>Usage</h1><p>What people used in the last {{$d.Days}} days, today so far included, beside the {{$d.Days}} days before.</p></div>
+<div class="acts"><nav class="sg" aria-label="How far back">{{range $d.Ranges}}<a href="/admin/usage?days={{.}}"{{if eq . $d.Days}} aria-current="true"{{end}}>{{.}} days</a>{{end}}</nav></div></div>
+{{with $d.Error}}<p class="err" role="alert">{{.}}</p>{{else}}
+
+<div class="stats s5" id="figures">
+{{range $d.Figures}}<div class="pane stat"><span class="k">{{.Name}}</span><span class="v">{{.Value}}</span>{{with .Before}}<span class="help">{{.}}</span>{{end}}</div>
+{{end}}</div>
+{{if $d.Began.IsZero}}<p class="help" id="began">Visits and steps are not counted yet. The count starts within a minute of a start of the server. What accounts did is here already.</p>
+{{else if $d.Counted}}<p class="help" id="began">Visits and steps are counted since {{$d.Began.Format "2 January 2006"}}, so here they are of {{count $d.Counted "day" "days"}}. What accounts did is known from the start.</p>{{end}}
+
+<section class="pane" id="features"><div class="pane-h"><h2>Used most</h2><span class="sub">By how many used it</span></div>
+{{if $d.Used}}<ol class="ul">{{range $i, $r := $d.Used}}{{if lt $i $d.Shown}}{{template "usage-row" $r}}{{end}}{{end}}</ol>
+{{if gt (len $d.Used) $d.Shown}}<details class="more-rows"><summary>Show all {{num (len $d.Used)}}</summary><ol class="ul">{{range $i, $r := $d.Used}}{{if ge $i $d.Shown}}{{template "usage-row" $r}}{{end}}{{end}}</ol></details>{{end}}
+{{else}}<div class="pane-b"><p class="help">Nothing was used in these days.</p></div>{{end}}
+{{if and $d.Used $d.Unused}}<div class="pane-f" id="unused"><p class="help"><b>Nobody used:</b> {{join $d.Unused " · "}}</p></div>{{end}}
+</section>
+
+<div class="ph"><div><h2>How far people come</h2><p>Each number counts visits that came at least that far.</p></div></div>
+<div class="ways" id="ways">
+{{range $d.Ways}}<section class="pane" data-way><div class="pane-h"><h2>{{.Name}}</h2>{{if .Few}}<span class="sub">Few so far</span>{{end}}</div>
+{{if .Empty}}<div class="pane-b"><p class="help">Nobody started on this in these days.</p></div>{{else}}<ol class="ul">{{range .Steps}}<li{{if .Later}} class="later"{{end}}><span class="nm">{{.Name}}{{if .Stop}} <span class="pill pill-degraded">Most stop before this</span>{{end}}</span><span class="n"><b>{{.Value}}</b>{{with .Went}} <small>{{.}}</small>{{end}}</span>{{if not .Later}}<span class="meter" aria-hidden="true"><i style="width:{{.Bar}}%"></i></span>{{end}}</li>
+{{end}}</ol>{{end}}</section>
+{{end}}
+<section class="pane" id="back"><div class="pane-h"><h2>Coming back</h2></div>
+<div class="pane-b">{{if $d.Active}}<p><b class="big">{{num $d.Back}} of {{num $d.Active}}</b></p><p class="help">{{if eq $d.Active 1}}person{{else}}people{{end}} who used their account in the week from {{$d.Week}} did so again in the next.</p>
+{{else}}<p class="help">Nobody used an account in the week{{with $d.Week}} from {{.}}{{end}}, so nobody could come back.</p>{{end}}
+{{if $d.Weeks}}<dl class="dl near">{{range $d.Weeks}}<dt>From {{.Label}}</dt><dd>{{or .Value "Nobody"}}</dd>{{end}}</dl>{{end}}</div></section>
+</div>
+
+<section class="pane" id="own"><div class="pane-h"><h2>People’s own services</h2><span class="sub">Totals only. Whose they are and where stays with their team</span></div>
+{{with $d.Own}}{{if or .Services .Added.Now .Removed.Now}}<dl class="dl near">
+<dt>Watched now</dt><dd>{{num .Services}}, by {{count .Accounts "account" "accounts"}}</dd>
+<dt>Added</dt><dd>{{num .Added.Now}}, by {{count .AddedBy.Now "account" "accounts"}} <span class="help">({{num .Added.Before}} before)</span></dd>
+<dt>Removed</dt><dd>{{num .Removed.Now}} <span class="help">({{num .Removed.Before}} before)</span></dd>
+<dt>Not answering now</dt><dd>{{num .Down}}</dd>
+<dt>Paused</dt><dd>{{num .Paused}}</dd>
+{{with $d.OwnEvery}}<dt>Checked</dt><dd>{{.}}</dd>
+{{end}}<dt>Say what they depend on</dt><dd>{{num .WithUses}}, by {{count .UsesByTeam "account" "accounts"}}</dd>
+{{if .WithUses}}<dt>Depend on</dt><dd>{{with $d.OwnUses}}{{.}}{{end}}{{if $d.OwnOthers}}{{if $d.OwnUses}} and {{end}}{{count $d.OwnOthers "other" "others"}} <span class="help">(a name shows once 3 accounts say it)</span>{{end}}</dd>
+{{end}}</dl>{{else}}<div class="pane-b"><p class="help">Nobody has added a website or an API of their own yet.</p></div>{{end}}{{end}}
+</section>
+
+<details class="pane" id="how"><summary class="pane-h"><h2>How this is counted</h2><span class="sub">And what is left out</span></summary>
+<div class="pane-b">
+<ul class="plain">
+<li><b>A visit</b> is one browser on one day (UTC) in which a person moved, scrolled, touched or typed. Somebody who comes on three days is three visits. A phone and a computer are two. One network brings {{$d.PerNetwork}} visits a day at most, so a large office can count too few.</li>
+<li><b>A step</b> counts for a visit that came at least that far on the same day, also when it skipped one before. Who opens a sign-in link in another browser, or comes back the next day, starts again. The last line of each way is of accounts, and can happen later.</li>
+<li><b>A program</b> is one network that asked our API, MCP server, badges or feeds on one day. Everybody who asks through the same AI app on the web can look like one.</li>
+<li><b>After an update of the site</b> somebody who comes back the same day counts again.</li>
+<li><b>Accounts</b> are counted from what is there now: what was deleted since is not in it. An alert that was set without an account counts as one.</li>
+<li><b>Coming back</b> is known from every day an account was used {{if $d.Began.IsZero}}once the count starts{{else}}since {{$d.Began.Format "2 January 2006"}}{{end}}. Before that day, coming back is known from sign-ins and changes only, so those weeks are too low.</li>
+<li><b>Left out:</b> admins, their other addresses and every browser on a network they signed in from that day; test addresses and accounts that software agents opened for themselves ({{count $d.Left "account" "accounts"}} in all); search engines, scripts and browsers driven by a program. A browser opened with ?ours=1 is left out for the day. A check in a real browser without it can’t be told from a person. A new page of an app has no owner to leave out, so ours are counted too.</li>
+<li><b>Nothing here says who.</b> No cookie is set for it, and no address is stored.</li>
+</ul>
+{{if $d.Full}}<p class="err">On some days there were more visitors than are counted, so those days are higher than they look.</p>{{end}}
+</div></details>
+{{end}}
+{{end}}
+
+{{define "usage-row"}}<li><span class="nm">{{.Name}}</span><span class="n">{{with .Note}}<small>{{.}}</small> {{end}}<b>{{.Value}}</b>{{with .Change}} <small>{{.}}</small>{{end}}</span><span class="meter" aria-hidden="true"><i style="width:{{.Bar}}%"></i></span></li>
+{{end}}

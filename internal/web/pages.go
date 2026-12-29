@@ -1517,12 +1517,14 @@ func proAnswer(p *Page, plans []Plan) string {
 // legalUpdated is when the terms last changed, and privacyUpdated when the
 // privacy page did. Change each with its page.
 //
-// agentsUpdated is the day both say where agents can open an account by
-// themselves: their part about it shows from the day AGENT_SIGNUP is set.
+// Where agents can open an account by themselves, both say so, from the day
+// AGENT_SIGNUP is set: agentsTerms is when the terms' part last changed, and
+// agentsUpdated when the privacy page with it did.
 const (
 	legalUpdated   = "26 December 2026"
-	privacyUpdated = "26 December 2026"
-	agentsUpdated  = "27 December 2026"
+	privacyUpdated = "30 December 2026"
+	agentsTerms    = "27 December 2026"
+	agentsUpdated  = "31 December 2026"
 	// appointmentsPrivacy is when it first told of appointment alerts, which it
 	// does only where they are on.
 	appointmentsPrivacy = "30 December 2026"
@@ -2829,7 +2831,7 @@ func (w *Web) static_(name string) gofr.Handler {
 				}
 			case "terms":
 				if p.AgentSignup {
-					d["Updated"] = agentsUpdated
+					d["Updated"] = agentsTerms
 				}
 			case "docs_api":
 				// The badge of the first API in the catalog is the example.

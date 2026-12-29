@@ -473,6 +473,10 @@ func TestFreeProToManyOnRealMySQL(t *testing.T) {
 	said := ""
 	for _, h := range list {
 		said += fmt.Sprintf("%s %v %v\n", h.Email, h.Has, h.Pays)
+
+		if h.Joined.IsZero() || h.ID == 0 {
+			t.Errorf("%+v", h)
+		}
 	}
 
 	// Cem's own subscription is over, and that of a team he only belongs to

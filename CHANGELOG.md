@@ -5,6 +5,20 @@ first. A new section here, merged to `main`, is a release: CI tags it
 `vX.Y.Z` and pushes the image to `ghcr.io/opensi-health/opensi-health` as
 `:vX.Y.Z` and `:latest`.
 
+## v0.1.51 (2026-12-30)
+
+### Added
+
+- Admins see what people use, at `/admin/usage`: visits, which features are used
+  by how many and which by nobody, how far people come on the way to an alert, a
+  plan, a page of their own app, an AI app or a check of their own service, and
+  how many come back. The site counts this itself, without a cookie and without
+  storing an address; the privacy page says how.
+- An admin can give people on the waitlist free Pro from an AI app too:
+  `pro_waitlist` and `give_pro` in the MCP server. The admin allows it with a
+  tick of its own when connecting the app, and the app is told to show who gets
+  it first. Nobody else has these tools.
+
 ## v0.1.50 (2026-12-30)
 
 ### Added

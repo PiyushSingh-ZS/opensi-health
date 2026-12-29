@@ -11,6 +11,7 @@ import (
 	"github.com/opensi-health/opensi-health/internal/myservices"
 	"github.com/opensi-health/opensi-health/internal/netguard"
 	"github.com/opensi-health/opensi-health/internal/store"
+	"github.com/opensi-health/opensi-health/internal/usage"
 )
 
 // One way in, whoever asks: the page with an address on it, the form of My
@@ -173,6 +174,8 @@ func (h *Handlers) Watch(ctx context.Context, s *Session, in WatchInput) (Watche
 		}
 
 		out.View.ID, out.Added = id, true
+
+		h.did(ctx, usage.ServiceKept)
 	}
 
 	if in.Uses != nil {

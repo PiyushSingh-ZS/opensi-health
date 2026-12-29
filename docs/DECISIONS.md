@@ -440,3 +440,17 @@ reading, so it can read a minute long.
 | The city has a daylight palette for the light theme (`sun` in `city.js`) and stands on the page without a panel | A dark stage in a white page looked like a picture from another site |
 | What someone came for stands on the first screen at 1440x900 and 1280x720, and the answer itself at 390px wide. The rest folds (`.fold`), is cut after 15 rows, 8 on a phone (`.cut`), or stands below | People look once and leave |
 | A fold, a cut list and the ranges of a chart work without scripts: `details`, and checkboxes and radio buttons read by `:has()`. A range in the address opens the part that its chart is in | The pages have to work before and without scripts |
+
+## What people use (`/admin/usage`)
+
+| Decision | Why |
+|---|---|
+| The site counts by itself, in `usage_days`: a number per UTC day and measure (`internal/usage`) | The page works without an analytics key, and the numbers leave out what we know to be our own |
+| A visit is one browser on one day. What tells two apart is an HMAC of the network address and the browser's name, with a random key held in memory for the day | Nothing is stored that could be turned back into an address or joined with another day. The price: a restart, another day or another device starts a visit anew, and the page says so |
+| A visit counts once `static/site.js` saw a person move, scroll, touch or type (`POST /here`) | Most requests with a browser's name are programs |
+| Each way is counted by its furthest step, and so at each before it | A share of a step can't be above 100%, and nobody has to take the steps in order |
+| The last step of each way, and all about accounts, comes from the tables that are there anyway | It happens on another day, or on nobody's page |
+| `usage_people`: the days on which an account was used, for 100 days | To see who comes back. The audit log has only sign-ins and changes |
+| Admins, their `+word` addresses, test domains and every browser on a network an admin signed in from that day don't count; `?ours=1` keeps a browser out for a day | Our own checks were most of the visits |
+| People's own services show as sums. A listed service that they depend on is named once 3 accounts name it | "Only you see it" is on their page |
+| At most 20,000 visitors are held at a time, and one write a minute at most | The server is small. A day that was too full is marked on the page |

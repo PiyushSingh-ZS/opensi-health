@@ -43,7 +43,20 @@ type giveMany struct {
 
 // passedBy is somebody who was ticked and gets nothing, with the reason.
 type passedBy struct {
+	ID         uint64 // of the row
 	Email, Why string
+}
+
+// leftOut is why somebody on the list can't be given it, or "".
+func leftOut(p store.FreeProHope) string {
+	switch {
+	case p.Has:
+		return "has Pro for free already"
+	case p.Pays:
+		return "pays for Pro"
+	}
+
+	return ""
 }
 
 // giveManyView is the question with what stands around it.
@@ -51,7 +64,9 @@ type giveManyView struct {
 	giveMany
 	Name string // of the list
 	// People get it, those who joined the list first at the top.
+	// Rows are theirs on the list.
 	People  []string
+	Rows    []uint64
 	Skipped []passedBy
 	// Wait is how many get none because the places are used up, and Left how
 	// many of those ticked are not on the list any more.
@@ -59,6 +74,7 @@ type giveManyView struct {
 	// Open is how many places are free now, and Rest how many are then.
 	Open, Rest int
 	Day        string
+	Ends       time.Time
 	// Mail is the email of the first of them. NoMail is why none can be sent.
 	Mail   *Message
 	NoMail string
@@ -152,15 +168,13 @@ func (h *Handlers) giveManyView(ctx context.Context, from string, in giveMany) (
 	}
 
 	for _, p := range list {
-		switch {
-		case p.Has:
-			v.Skipped = append(v.Skipped, passedBy{p.Email, "has Pro for free already"})
-		case p.Pays:
-			v.Skipped = append(v.Skipped, passedBy{p.Email, "pays for Pro"})
+		switch why := leftOut(p); {
+		case why != "":
+			v.Skipped = append(v.Skipped, passedBy{p.ID, p.Email, why})
 		case len(v.People) == v.Open:
 			v.Wait++
 		default:
-			v.People = append(v.People, p.Email)
+			v.People, v.Rows = append(v.People, p.Email), append(v.Rows, p.ID)
 		}
 	}
 
@@ -171,7 +185,7 @@ func (h *Handlers) giveManyView(ctx context.Context, from string, in giveMany) (
 		return v, err
 	}
 
-	v.Day = longDay(throughDay(ends))
+	v.Day, v.Ends = longDay(throughDay(ends)), ends
 
 	if v.Note, err = freeProNote(in.Note); err != nil {
 		v.Note = in.Note
@@ -260,7 +274,7 @@ func (h *Handlers) giveToMany(ctx *gofr.Context, s *Session, do string, form map
 
 // giveAll gives it to everybody on the page at once, and starts what can start
 // and be sent now. The rest is the minute's work.
-func (h *Handlers) giveAll(ctx *gofr.Context, s *Session, v *giveManyView, from string) ([]store.FreePro, uint64, error) {
+func (h *Handlers) giveAll(ctx context.Context, s *Session, v *giveManyView, from string) ([]store.FreePro, uint64, error) {
 	ends, err := h.FreePros.lastDay(v.Last)
 	if err != nil {
 		return nil, 0, err
@@ -289,7 +303,7 @@ func (h *Handlers) giveAll(ctx *gofr.Context, s *Session, v *giveManyView, from 
 
 	entries := make([]Entry, len(given))
 	for i, f := range given {
-		entries[i] = Entry{TeamID: s.TeamID, Actor: s.UserID, Action: ActFreeProGiven, TargetType: targetFreePro, TargetID: idText(f.ID), Detail: Detail{Name: MaskEmail(f.Email)}}
+		entries[i] = Entry{TeamID: s.TeamID, Actor: s.UserID, Action: ActFreeProGiven, TargetType: targetFreePro, TargetID: idText(f.ID), Detail: Detail{Name: MaskEmail(f.Email), App: s.App}}
 	}
 
 	h.d.Audit.RecordAll(ctx, entries)

@@ -88,6 +88,20 @@ func (r *fakeRepo) AppTokenByHash(_ context.Context, hash string, now time.Time)
 		Unclaimed: a != nil && a.ClaimedAt.IsZero()}, true, nil
 }
 
+func (r *fakeRepo) AppTokenEnded(_ context.Context, hash string, now time.Time) (email, scope string, ok bool, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	t := r.apps().tokens[hash]
+	if t == nil || t.Kind != store.AppAccess || t.ExpiresAt.After(now) {
+		return "", "", false, nil
+	}
+
+	g := r.apps().grants[t.GrantID]
+
+	return r.users[g.UserID].Email, g.Scope, true, nil
+}
+
 func (r *fakeRepo) SpendAppToken(_ context.Context, hash string, now time.Time) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

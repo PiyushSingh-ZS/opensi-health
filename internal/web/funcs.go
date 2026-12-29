@@ -805,6 +805,7 @@ var icons = map[string]string{
 	"layers":  `<ellipse cx="12" cy="6.5" rx="7.5" ry="3"/><path d="M4.5 12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3"/><path d="M4.5 17c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3"/>`,
 	"alert":   `<path d="M12 4 3.5 19h17z"/><path d="M12 10v4M12 16.6v.01"/>`,
 	"flag":    `<path d="M6 20V4.5M6 5h11l-2.5 3.8L17 12.5H6"/>`,
+	"chart":   `<path d="M5 20v-8M12 20V4M19 20v-5"/>`,
 	"play":    `<path d="M8 5.5v13l11-6.5z"/>`,
 }
 
