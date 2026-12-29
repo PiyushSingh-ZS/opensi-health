@@ -34,10 +34,12 @@ add the slug to the list in `internal/web/logos_test.go`.
 
 A company with more than one entry has more than one name: OpenAI is `openai`
 and `openai-codex`, Anthropic `anthropic` and `claude-code`, Google
-`gemini-api`, `google-cloud` and `notebooklm`, Microsoft `azure`, `azure-openai` and `vscode`, GitHub `github` and
+`gemini-api`, `google-cloud`, `notebooklm`, `gmail`, `google-drive`,
+`google-meet`, `google-calendar` and `google-docs`, Microsoft `azure`, `azure-openai` and `vscode`, GitHub `github` and
 `github-copilot`, AWS `aws` and `bedrock`, Vercel `vercel`,
 `vercel-ai-gateway` and `v0`, Cloudflare `cloudflare` and
-`cloudflare-ai-gateway`, xAI `xai` and `grok`.
+`cloudflare-ai-gateway`, xAI `xai` and `grok`, Atlassian `jira` and
+`confluence`.
 
 GitHub's mark at the top of every page is the way to the source of this
 project. It is GitHub's own shape, drawn in the grey of the text round it.

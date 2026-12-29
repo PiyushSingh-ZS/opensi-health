@@ -1048,27 +1048,9 @@ func (e *Engine) Build(now time.Time) *Snapshot {
 			snap.byMonitor[m.Monitor.ID] = m
 		}
 
-		switch v.Status {
-		case status.NoData:
-			snap.Totals.NoData++
-		case status.Operational:
-			snap.Totals.Operational++
-		case status.Degraded:
-			snap.Totals.Degraded++
-		case status.Partial:
-			snap.Totals.Partial++
-		case status.Major:
-			snap.Totals.Major++
-		}
-
-		if v.Status != status.NoData {
-			snap.Totals.Monitored++
-		}
-
-		if v.Status.Bad() && (snap.Totals.Worst == nil || v.Status > snap.Totals.Worst.Status) {
-			snap.Totals.Worst = v
-		}
 	}
+
+	snap.Totals = totalsOf(snap.Services)
 
 	// Said of every service: the budget is one for all the calls.
 	if !BudgetHolds(snap, b.Cost) {

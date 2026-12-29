@@ -79,6 +79,12 @@ type ServiceRef struct {
 	Label string
 	// Drift: drift checks run on the service, so a drift alert can be set.
 	Drift bool
+	// NoMajor: nothing we read of the service can show a major outage, so an
+	// alert for major outages only would never be sent.
+	NoMajor bool
+	// AllOut: its status page shows a major outage only when every part is
+	// out, and we make no check of our own.
+	AllOut bool
 	// Kind is how a check of the customer's own calls this service: the
 	// prober kind of its first model monitor. Empty when it has none, and
 	// then the service is not offered for such a check. BaseURL and Model
@@ -1518,6 +1524,12 @@ type alertView struct {
 	// left.
 	To      string
 	Nowhere bool
+	// NoMajor is ServiceRef's, and Never marks an alert for major outages only
+	// about such a service: it is never sent.
+	NoMajor, Never bool
+	// AllOut is ServiceRef's, and Rare marks an alert for major outages only
+	// about such a service.
+	AllOut, Rare bool
 	// Status is the service's official status now; nil when not read.
 	Status *status.Status
 	// Quiet marks an alert the plan keeps but does not send, Paused one that
@@ -1937,6 +1949,9 @@ func (h *Handlers) dashboard(ctx *gofr.Context, s *Session, extra map[string]any
 		data["Delivery"] = delivery
 
 		h.alertPanels(ctx, s, sec.Key, data, extra, alerts, rules, chans, note)
+
+		data["NoMajor"] = pickedNames(alerts, func(a alertView) bool { return a.NoMajor })
+		data["AllOut"] = pickedNames(alerts, func(a alertView) bool { return a.AllOut })
 
 		list := listAlerts(alerts, alertQueryOf(httpx.From(ctx).Query), sec.Key == "overview")
 		data["List"] = list

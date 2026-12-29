@@ -480,7 +480,9 @@ func (w *Web) weekly(ctx *gofr.Context) (any, error) {
 
 // homeOf fills the home page from the snapshot the page holds.
 func (w *Web) homeOf(p *Page) *Page {
-	s := p.S
+	// The headline asks about AI services: the page counts those and no other,
+	// and one line leads to the big services beside them.
+	s := p.S.AI()
 	b := w.Config.Get()
 	p.Title = titled(heroTitle(b.Catalog.Asked))
 
@@ -533,7 +535,7 @@ func (w *Web) homeOf(p *Page) *Page {
 		"Fine": fineOf(s, line), "Basis": basisLine(s, w.Config.Get().Cost),
 		"Headline": heroHeadline, "What": whatWeSay(p.OwnApp()), "Tell": tellOf(p.OwnApp(), p.Can(account.FeatureAlerts)), "Channels": p.AlertChannels(), "Sentence": p.aiSentence(), "Now": line, "Board": board,
 		"All": len(homeTiles(s, p.Now)), "City": w.cityOf(s, p.Now), "Signs": w.signsURL(), "Apps": chooserApps(w.BaseURL+"/mcp", p.MyServices),
-		"Shown": shownTile(board.Watched), "Alert": alertShown(s, p.Now),
+		"Shown": shownTile(board.Watched), "Alert": alertShown(s, p.Now), "More": moreOf(p.S),
 	}
 
 	return p

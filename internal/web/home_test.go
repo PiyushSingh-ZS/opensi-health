@@ -301,13 +301,13 @@ func TestThePictureHasEachServiceOnce(t *testing.T) {
 		t.Fatalf("the picture has %v: the test needs some fine, one with a problem and one unread", keys)
 	}
 
-	for _, tl := range boardOf(s, w.Now(), nil) {
+	for _, tl := range boardOf(s.AI(), w.Now(), nil) {
 		if !seen[tl.V.Def.Slug] {
 			t.Errorf("%s has a status and is not in the picture", tl.V.Def.Slug)
 		}
 	}
 
-	mustHave(t, "the count", section(home, `id="watched"`), fmt.Sprintf(`<h2 id="watched-title">%s services we watch</h2>`, Num(len(city))))
+	mustHave(t, "the count", section(home, `id="watched"`), fmt.Sprintf(`<h2 id="watched-title">%s AI services we watch</h2>`, Num(len(city))))
 }
 
 // The alert on the home page is one we would send now: of the worst open

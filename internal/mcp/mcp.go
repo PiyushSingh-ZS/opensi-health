@@ -270,7 +270,7 @@ type initResult struct {
 }
 
 // instructions is what an agent is told about the server as a whole.
-const instructions = "OpenSI Health reports the live status of model APIs, gateways, inference platforms and apps. " +
+const instructions = "OpenSI Health reports the live status of model APIs, gateways, inference platforms and apps, and of other big services such as Gmail and Slack. " +
 	"Each answer says where it comes from: the provider's official status page, our own checks of its API, or both. " +
 	"An endpoint check only shows that the API answers; it is not a model call. " +
 	"Use get_status before blaming your own code for a provider error, list_services with problems_only to see what is down, " +

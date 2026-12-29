@@ -291,7 +291,7 @@ func TestEveryPublicPageRenders(t *testing.T) {
 		{"model", w.model, map[string]string{"slug": "openai", "model": model}, "", []string{"Quality drift", "Drift leaderboard"}},
 		{"is it down", w.isDown, map[string]string{"slug": "chatgpt"}, "", []string{"Is ChatGPT down right now?", "No, ChatGPT is working", "I’m having a problem", `"@type":"FAQPage"`, "If ChatGPT isn’t working for you"}},
 		{"is it down via alias", w.isDown, map[string]string{"slug": "chat-gpt"}, "", []string{`rel="canonical" href="https://opensi.health/status/openai"`, "Is the OpenAI API down right now?"}},
-		{"tools", w.tools, nil, "", []string{"Every Super Intelligence service we track, on one live board", "Cursor", "Suggest a service", "Measured by us"}},
+		{"tools", w.tools, nil, "", []string{"Every service we track, on one live board", "Cursor", "Suggest a service", "Measured by us"}},
 		{"tools category", w.tools, map[string]string{"category": "gateway"}, "", []string{"Gateways: live status", "OpenRouter"}},
 		{"incidents", w.incidents, nil, "", []string{"Incidents we recorded", "Anthropic"}},
 		{"incident", w.incident, map[string]string{"id": jsonNumber(inc.ID)}, "", []string{"Timeline", "Success rate during the incident", "Incident opened: our checks showed a problem on 2 readings in a row", "Copy link to this incident", "data-chart="}},

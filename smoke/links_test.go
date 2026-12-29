@@ -276,7 +276,7 @@ func TestLinksLeadWhereTheySay(t *testing.T) {
 	p.goTo("/")
 	card := name(`#watched a[href^="/status/"] b`)
 	follow("/", "provider card", `#watched a[href^="/status/"]`, card)
-	follow("/", "link All Super Intelligence services", `#watched a[href="/tools"]`, "Every Super Intelligence service")
+	follow("/", "link All services", `#watched a[href="/tools"]`, "Every service we track")
 	follow("/", "How we measure", `#what a[href="/methodology"]`, "")
 	follow("/", "Sign in", `header a[href="/signin"]`, "Sign in")
 
@@ -329,7 +329,7 @@ func TestLinksLeadWhereTheySay(t *testing.T) {
 	follow(down, "link Turn on alerts", `main ol a[href^="/alerts?service="]`, "Set up alerts")
 	follow(down, "link Full status and history", `main a[href="`+st+`"]`, "")
 	follow(down, "chip Is another service down", `main a.tab[href^="/is-"]`, "down right now?")
-	follow(down, "link All Super Intelligence services", `main a[href="/tools"]`, "Every Super Intelligence service")
+	follow(down, "link All services", `main a[href="/tools"]`, "Every service we track")
 
 	// Incidents.
 	inc := follow("/incidents", "incident row", `main a[href^="/incidents/"]`, "")

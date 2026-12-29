@@ -81,6 +81,10 @@ type editAlert struct {
 	Severities []option
 	To         sendTo
 	Paused     bool
+	// NoMajor is said beside the choice: see NoMajorNote.
+	NoMajor bool
+	// AllOut likewise: see AllOutNote.
+	AllOut bool
 }
 
 // alertEditor fills the panel for the alert the address or the form names,
@@ -101,7 +105,7 @@ func alertEditor(id uint64, views []alertView, rules []store.AlertRule, chans []
 	}
 
 	e := &editAlert{ID: id, Service: views[view].Service, Kind: rules[at].Kind, To: sendToView(chans, ids), Paused: !rules[at].Enabled}
-	e.Severities = severities(sev)
+	e.Severities, e.NoMajor, e.AllOut = severities(sev), views[view].NoMajor, views[view].AllOut
 
 	return e
 }

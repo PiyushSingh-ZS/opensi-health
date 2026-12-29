@@ -1,13 +1,11 @@
 name,why
-# Not looked up. docs/DECISIONS-catalog.md, section 9, says more.
-Docker,its page counts an incident that names no component
+# Not looked up. docs/DECISIONS-catalog.md, sections 9 to 11, say more.
 PyPI,its page covers all Python infrastructure
-Slack,its feed read degraded while its page said up and running
 Elastic Cloud,its feed hid two open incidents
 Kilo Code,its feed read operational while its page said maintenance
 Dodo Payments,its feed does not say when an incident is over
 Vultr,its feed does not say when an incident is over
-Calendly,its feed moved and was not read; assistants only connect to it
+Calendly,neither AI nor among the most used; its feed moved
 Paperspace,its feed gave another severity than its page
 Confluent,its feed gave another severity than its page
 Confluent Cloud,as Confluent
@@ -21,32 +19,64 @@ Bland AI,an incident open for more than 7 days would read as over
 Motion,its page does not monitor its only part
 Chutes,its page does not monitor its parts
 Respan,its page does not monitor its gateway and logging
-npm,not close enough to AI
 InfluxDB Cloud,not close enough to AI
 InfluxDB,as InfluxDB Cloud
-Sentry,assistants only connect to it
-Apollo.io,assistants only connect to it
-Mixpanel,assistants only connect to it
-New Relic,assistants only connect to it
-Linear,assistants only connect to it
-Jira,assistants only connect to it
-Confluence,assistants only connect to it
-Asana,assistants only connect to it
-monday.com,assistants only connect to it
-HubSpot,assistants only connect to it
-Box,assistants only connect to it
-Dropbox,assistants only connect to it
-Webflow,assistants only connect to it
-Postman,assistants only connect to it
-Buildkite,assistants only connect to it
-Cloudinary,assistants only connect to it
-Pulumi,assistants only connect to it
-Contentful,assistants only connect to it
-Sanity,assistants only connect to it
-Plaid,assistants only connect to it
-Figma,its feed reads small incidents as major
+Apollo.io,neither AI nor among the most used
+Mixpanel,neither AI nor among the most used
+Linear,neither AI nor among the most used
+Asana,neither AI nor among the most used
+monday.com,neither AI nor among the most used
+Box,neither AI nor among the most used
+Buildkite,neither AI nor among the most used
+Cloudinary,neither AI nor among the most used
+Pulumi,neither AI nor among the most used
+Contentful,neither AI nor among the most used
+Sanity,neither AI nor among the most used
+Plaid,neither AI nor among the most used
 Lightning AI,its feed reads small incidents as major
 SambaNova,its feed reads small incidents as major
 Labelbox,its feed reads small incidents as major
 Firebase,its page leaves out its main products
 Koyeb,one region down would read as all of it
+Laminar,its page does not monitor its main parts
+InVideo,its page does not monitor its main parts
+Val Town,its page does not monitor its main parts
+Inkeep,its page counts the pages of OpenAI and Anthropic as its own
+Fluidstack,its page holds no parts
+Nscale,its page holds only an example incident
+Scale AI,its page has said nothing since January 2025
+Rossum,its site now leads to Coupa
+Forethought,its site says it is now part of Zendesk
+Zuplo,an old fault stays open on its page
+Blackbox AI,an old fault stays open on its page
+Drift,an old fault stays open on its page
+Morph,an old fault stays open on its page
+TrueFoundry,an old fault stays open on its page
+Phala,an old fault stays open on its page
+PromptLayer,an old fault stays open on its page
+CodeSandbox,an old fault stays open on its page
+Continue,an old fault stays open on its page
+Smallest AI,an old fault stays open on its page
+Airbyte,an old fault stays open on its page
+Scaleway,an old fault stays open on its page
+Plaud,an old fault stays open on its page
+Twilio,its page carries carrier notices all day
+SendGrid,its page carries carrier notices all day
+Clay,its data and its page did not agree
+Unkey,not close enough to AI
+Tinybird,not close enough to AI
+Tailscale,not close enough to AI
+Resend,not close enough to AI
+Expo,not close enough to AI
+Codecov,not close enough to AI
+Mux,not close enough to AI
+Statsig,not close enough to AI
+Astronomer,not close enough to AI
+dbt,not close enough to AI
+Lokalise,not close enough to AI
+Smartling,not close enough to AI
+Lucid,not close enough to AI
+Paragon,not close enough to AI
+Meilisearch,not close enough to AI
+Devin,we found no page of the company’s own that names its status page
+Scenario,its status data could not be read

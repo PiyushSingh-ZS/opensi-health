@@ -633,7 +633,7 @@ func TestEveryFamilyPageHasItsOwnHead(t *testing.T) {
 
 		title, desc := head["title"], head["description"]
 
-		if !titleNamesTheProduct(title) || !strings.Contains(title, "OpenSI") {
+		if (!titleNamesTheProduct(title) && !aboutBig(w, path)) || !strings.Contains(title, "OpenSI") {
 			t.Errorf("%s: title %q", path, title)
 		}
 
@@ -641,11 +641,11 @@ func TestEveryFamilyPageHasItsOwnHead(t *testing.T) {
 			t.Errorf("%s: the title uses AI or SI as a word of ours: %q", path, title)
 		}
 
-		if !wordAI.MatchString(desc) || wording.Count(desc) == 0 || utf8.RuneCountInString(desc) > 160 {
+		if (!aboutBig(w, path) && (!wordAI.MatchString(desc) || wording.Count(desc) == 0)) || utf8.RuneCountInString(desc) > 160 {
 			t.Errorf("%s: description of %d characters: %q", path, utf8.RuneCountInString(desc), desc)
 		}
 
-		if len(wordAI.FindAllString(ownWords(desc, names), -1)) != 1 {
+		if len(wordAI.FindAllString(ownWords(desc, names), -1)) != 1 && !aboutBig(w, path) {
 			t.Errorf("%s: the description says AI more than once: %q", path, desc)
 		}
 

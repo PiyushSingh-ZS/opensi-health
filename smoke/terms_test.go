@@ -30,7 +30,7 @@ var (
 		"See which AI services are down", "We watch the AI services your app depends on, and your app too.", "Each building is an AI service",
 		// The line under the headline where only the services are watched.
 		"We watch the AI services your app depends on.",
-		"AI services down? ChatGPT, Claude, Cursor", "Use your AI", "Which AI do you use?", "Another AI app", "See if an AI service you use has a problem.",
+		"AI services we watch", "AI services down? ChatGPT, Claude, Cursor", "Use your AI", "Which AI do you use?", "Another AI app", "See if an AI service you use has a problem.",
 		"Connect your AI",
 	}
 
@@ -283,8 +283,8 @@ func TestNoPageShowsAIOrSIInTheBrowser(t *testing.T) {
 			failf(t, "the 404 page at %s says %q", vp, sl)
 		}
 
-		if !strings.Contains(unbroken(p.body()), "All Super Intelligence services") {
-			failf(t, "the 404 page at %s does not offer \"All Super Intelligence services\"", vp)
+		if !strings.Contains(unbroken(p.body()), "All services") {
+			failf(t, "the 404 page at %s does not offer \"All services\"", vp)
 		}
 
 		// The dashboard, signed in.

@@ -107,10 +107,11 @@
 {{/* The services people look at most, and the way to any other one. The one
      count on the page stands here. */}}
 {{define "home-services"}}{{if .Board.Watched}}<section id="watched" class="wrap home-services" aria-labelledby="watched-title">
-<div class="home-services-head"><h2 id="watched-title">{{num .All}} services we watch</h2>
+<div class="home-services-head"><h2 id="watched-title">{{num .All}} AI services we watch</h2>
 <form class="find" method="get" action="/tools" role="search">{{icon "search"}}<label class="sr" for="provider-search">Find a service</label><input id="provider-search" name="q" type="search" maxlength="80" placeholder="Find a service" autocomplete="off" data-find><kbd aria-hidden="true">/</kbd></form></div>
 <ul class="wall-of">
 {{range .Board.Watched}}<li><a href="/status/{{.V.Def.Slug}}" data-service="{{.V.Def.Slug}}" class="svc-tile">{{template "mark" dict "D" .V.Def "Size" "lg"}}<span class="t"><b>{{.V.Def.Name}}</b>{{if or (bad .Status) (nodata .Status)}}<small class="{{sk .Status}}">{{.Detail}}</small>{{else}}<span class="sr">{{.Detail}}</span>{{end}}</span>{{glyph .Status}}</a></li>{{end}}
 </ul>
 <a href="/tools" class="go">All services →</a>
-</section>{{end}}{{end}}
+{{with .More}}<p class="home-more"><a href="{{.URL}}">Other big services</a>, such as {{.Names}}{{with .Bad}}: {{.}}{{end}}</p>
+{{end}}</section>{{end}}{{end}}

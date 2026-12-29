@@ -544,6 +544,11 @@ type Page struct {
 	// AuthCity is the city of the home page beside a sign-in form.
 	AuthCity *authCity
 
+	// Plain is set on a page about one of the big services that are outside
+	// the subject of the site: nothing on it calls that a Super Intelligence
+	// service (plain.go).
+	Plain bool
+
 	// Service is the slug of the one service a page is about, or "". The
 	// header's "Get alerts" carries it to the waitlist.
 	Service string
@@ -798,6 +803,7 @@ func (p *Page) crumbs(c ...Crumb) *Page {
 func (p *Page) describe() {
 	// Every page passes here once before it is rendered: the description is
 	// made to fit a search result, whatever built it.
+	p.plain()
 	p.Desc = clipDesc(p.Desc)
 
 	if p.Desc == "" || p.NoIndex || p.described {
@@ -825,7 +831,7 @@ func (w *Web) authCity(p *Page) *authCity {
 		return nil
 	}
 
-	c := &authCity{City: w.cityOf(p.S, p.Now), Signs: w.signsURL()}
+	c := &authCity{City: w.cityOf(p.S.AI(), p.Now), Signs: w.signsURL()}
 	if len(c.City) == 0 {
 		return nil
 	}
@@ -1391,7 +1397,7 @@ func PageName(template string) string { return pageNames[template] }
 // pageDescs is the meta description of an account page. The pages are not
 // indexed, but a shared link and a browser's history still show it.
 var pageDescs = map[string]string{
-	"app_signin":      "Sign in to OpenSI Health to choose the Super Intelligence services you get alerts for.",
+	"app_signin":      "Sign in to OpenSI Health to choose the services you get alerts for.",
 	"app_signin_sent": "We emailed you a sign-in link for OpenSI Health.",
 	"app_alert_email": "Confirm the address that OpenSI Health alerts go to.",
 	"app_password":    "Choose the password of your OpenSI Health account.",

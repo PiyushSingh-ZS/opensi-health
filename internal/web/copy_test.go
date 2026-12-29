@@ -134,7 +134,7 @@ func TestEveryIndexablePageDescribesItselfInStructuredData(t *testing.T) {
 			t.Errorf("%s: WebPage says %q, the head says %q", path, doc["description"], desc)
 		}
 
-		if got, _ := doc["description"].(string); !wordAI.MatchString(got) || wording.Count(got) == 0 {
+		if got, _ := doc["description"].(string); !aboutBig(w, path) && (!wordAI.MatchString(got) || wording.Count(got) == 0) {
 			t.Errorf("%s: the structured description needs AI and Super Intelligence: %q", path, got)
 		}
 	}

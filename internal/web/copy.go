@@ -823,7 +823,7 @@ func categoryLead(s *engine.Snapshot, cost *config.Cost, cat catalog.Category) (
 func underTitle(v *engine.Service, source string) []string {
 	var parts []string
 
-	if v.Def.Category != catalog.CatInfra {
+	if v.Def.Category != catalog.CatInfra && !big(v) {
 		parts = append(parts, "Super Intelligence service")
 	}
 
@@ -1214,6 +1214,13 @@ func isDownSteps(v *engine.Service, app bool) []string {
 
 	if !app && platform(v) {
 		return platformSteps(v)
+	}
+
+	if big(v) {
+		return []string{
+			"Check your own connection and sign-in first, or try another browser or device. For work, ask whether others in your team see the same.",
+			"Look at the official status page for the part you use.",
+		}
 	}
 
 	if app || v.Def.Category.App() {

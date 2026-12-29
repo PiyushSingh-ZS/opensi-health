@@ -5,6 +5,49 @@ first. A new section here, merged to `main`, is a release: CI tags it
 `vX.Y.Z` and pushes the image to `ghcr.io/opensi-health/opensi-health` as
 `:vX.Y.Z` and `:latest`.
 
+## v0.1.50 (2026-12-30)
+
+### Added
+
+- **56 more AI services**, each read from the company's own status page. Among
+  them Bubble, Framer, Retool, Graphite, Factory, You.com, Heidi, Legora, Black
+  Forest Labs (FLUX), Speechify, Recraft, Voiceflow, Botpress, Neo4j Aura and
+  Turso. The whole list is on the services page. Those whose page keeps an old
+  fault open, or says nothing about its main parts, were left out:
+  `docs/DECISIONS-catalog.md`, section 10, names them.
+- **31 of the most used services that are not AI**, in a group of their own,
+  "Other big services": Slack, Gmail, Zoom, Reddit, Wikipedia, Discord, Twitch,
+  Google Drive, Jira, Figma, Docker and more. Each has a status page, an answer
+  to "is it down", an incident list, a badge and alerts, like every other. They
+  come last in every list, and the home page counts AI services only: one line
+  under its list leads to the others and says when one has a problem.
+- For people who run a copy: a category `other`, a database change that adds it,
+  and a reader for Slack's own status data (`format: slack`).
+
+### Changed
+
+- The services page, the link to it, the list of every incident and the text for
+  assistants (`/llms.txt`) say that both kinds are there. The feed of all
+  incidents, the monthly report and the weekly email stay with AI services.
+- The list of all services that AI apps get says how many have a problem in
+  each of the two groups.
+- The list of all services that AI apps get stays short enough to be read
+  whole. A service with no problem has no link of its own there, the list says
+  once where each page is, and when many have a problem their rows are
+  shortened and the list says so.
+- Where a company's one status page covers many parts or places, maintenance of
+  one of them is not shown as maintenance of the whole service, and an open
+  incident comes first. An entry about maintenance that tells of a fault is
+  shown as an incident. This holds for services listed before too.
+- Where nothing we read of a service can show a major outage, an alert for
+  major outages only now says so: in your alerts, and to a connected app.
+  Where a status page shows one only when every part of it is out, that is
+  said too.
+- A part of another company that a status page lists beside a service's own no
+  longer marks the service on its own. This holds for Amp, Descript, Fly.io,
+  Gumloop, Lambda, Netlify, Relevance AI, Vapi, Vercel and Windsurf, listed
+  before.
+
 ## v0.1.49 (2026-12-30)
 
 ### Changed
@@ -27,6 +70,7 @@ first. A new section here, merged to `main`, is a release: CI tags it
 - On a phone the pages are drawn for the phone first: larger text, one column,
   buttons of 44 pixels or more.
 ## v0.1.48 (2026-12-30)
+
 
 ### Added
 

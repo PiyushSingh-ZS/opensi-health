@@ -220,7 +220,20 @@ func knownNames(c *catalog.Catalog) []knownName {
 		}
 	}
 
-	ours := out
+	// A big service outside the subject (catalog.CatOther) is a company that
+	// is famous all the same, so its name in fits.yaml keeps those rules.
+	var ours []knownName
+
+	big := map[string]bool{}
+	for _, s := range c.Services {
+		big[s.Name] = s.Category == catalog.CatOther
+	}
+
+	for _, k := range out {
+		if !big[k.is] {
+			ours = append(ours, k)
+		}
+	}
 
 	for _, n := range c.Fits.Names {
 		from := len(out)

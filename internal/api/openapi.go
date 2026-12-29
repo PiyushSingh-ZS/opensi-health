@@ -110,7 +110,7 @@ func (a *API) Spec() obj {
 		"openapi": "3.0.3",
 		"info": obj{
 			"title": "OpenSI Health data API", "version": "1.0.0",
-			"description": "Independent status of Super Intelligence services: measured, official and crowd signals. Times are RFC 3339 in UTC.",
+			"description": "Independent status of Super Intelligence services, and of other big services in the category other: measured, official and crowd signals. Times are RFC 3339 in UTC.",
 		},
 		"servers": []obj{{"url": a.BaseURL + "/api/v1"}},
 		"components": obj{

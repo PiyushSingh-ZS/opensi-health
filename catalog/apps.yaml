@@ -66,7 +66,7 @@
   product: Windsurf editor
   category: coding
   aliases: [codeium, windsurf-ide, windsurf-ai]
-  official: { format: statuspage, url: "https://status.windsurf.com/api/v2/summary.json", page: "https://status.windsurf.com", covers: "Windsurf and also Netlify parts, so a problem there can show here" }
+  official: { format: statuspage, url: "https://status.windsurf.com/api/v2/summary.json", page: "https://status.windsurf.com", exclude_components: ["Netlify Build Pipeline", "Netlify Edge Functions", "Netlify Hosted DNS", "Netlify Standard Edge Network", "Netlify API", "Netlify Netlify Create API"] }
   http:
     - { name: Website, url: "https://windsurf.com/" }
 

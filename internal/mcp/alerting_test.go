@@ -303,3 +303,39 @@ func TestAnUnknownNameIsOfferedTheNearOne(t *testing.T) {
 		mustSay(t, tool, c, "Did you mean Acme for Acmee?")
 	}
 }
+
+// An app that sets or lists an alert that can never be sent is told so.
+func TestAnAppIsToldOfAnAlertThatCanNeverFire(t *testing.T) {
+	f, p := newPeople(t)
+	p.now = claudeAlert(func(n *account.AlertsNow) {
+		n.Alerts[0].From, n.Alerts[0].Never = "Major outage only", true
+	})
+	p.set = account.AlertsSet{Kept: []account.ServiceRef{{Slug: "claude", Name: "Claude"}}}
+
+	for tool, args := range map[string]map[string]any{toolAlertMe: {"services": []string{"claude"}}, "my_alerts": nil} {
+		_, c, _ := f.as(t, "good", tool, args)
+		b, _ := json.Marshal(c.Structured)
+
+		if !strings.Contains(string(b), "Its status page can’t show a major outage. Choose partial outage or worse.") {
+			t.Errorf("%s does not say it: %s", tool, b)
+		}
+	}
+}
+
+// And of one that fires only when every part is out.
+func TestAnAppIsToldOfAnAlertThatNeedsEveryPartOut(t *testing.T) {
+	f, p := newPeople(t)
+	p.now = claudeAlert(func(n *account.AlertsNow) {
+		n.Alerts[0].From, n.Alerts[0].Rare = "Major outage only", true
+	})
+	p.set = account.AlertsSet{Kept: []account.ServiceRef{{Slug: "claude", Name: "Claude"}}}
+
+	for tool, args := range map[string]map[string]any{toolAlertMe: {"services": []string{"claude"}}, "my_alerts": nil} {
+		_, c, _ := f.as(t, "good", tool, args)
+		b, _ := json.Marshal(c.Structured)
+
+		if !strings.Contains(string(b), "Its status page shows a major outage only when every part is out.") {
+			t.Errorf("%s does not say it: %s", tool, b)
+		}
+	}
+}

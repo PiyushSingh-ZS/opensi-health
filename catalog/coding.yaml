@@ -69,7 +69,13 @@
   product: Amp coding agent
   category: coding
   aliases: [ampcode, amp-agent]
-  official: { format: incidentio, url: "https://ampcodestatus.com/api/v2/summary.json", page: "https://ampcodestatus.com" }
+  official: { format: incidentio, url: "https://ampcodestatus.com/api/v2/summary.json", page: "https://ampcodestatus.com",
+    exclude_components: ["OpenAI", "Anthropic", "Gemini Enterprise Agent Platform", "WorkOS AuthKit", "WorkOS SSO", "WorkOS Directory Sync",
+      "WorkOS Admin Portal", "Cloudflare DNS Root Servers", "Cloudflare Authoritative DNS", "Cloudflare Secondary DNS",
+      "Google Cloud Platform Google Cloud Networking", "Google Cloud Platform Google BigQuery",
+      "Google Cloud Platform Google Cloud SQL", "Google Cloud Platform Google Container Engine",
+      "Google Cloud Platform Identity & Access Management", "GitHub Git Operations", "GitHub API Requests", "GitHub Actions",
+      "npm Package installation", "npm Package publishing", "Slack Apps/Integrations/APIs", "Google Apps Gmail"] }
 
 - slug: coderabbit
   name: CodeRabbit

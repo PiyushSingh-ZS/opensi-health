@@ -115,8 +115,8 @@ func TestAPageSaysWhatItsStatusPageCovers(t *testing.T) {
 		t.Errorf("name %q", got)
 	}
 
-	for _, slug := range []string{"huggingface", "anthropic", "fireworks", "windsurf", "grammarly", "writer",
-		"relevance-ai", "vapi", "livekit", "arize", "descript"} {
+	for _, slug := range []string{"huggingface", "anthropic", "fireworks", "grammarly", "writer",
+		"vapi", "livekit", "arize"} {
 		body, _, _ := call(t, w.status, map[string]string{"slug": slug}, "")
 		if s := c.Service(slug); s.Official.Covers == "" || !strings.Contains(body, strings.ReplaceAll(s.Official.Covers, "’", "’")) {
 			t.Errorf("%s: the page does not say what its status page covers", slug)
