@@ -35,6 +35,7 @@ import (
 	"github.com/opensi-health/opensi-health/internal/config"
 	"github.com/opensi-health/opensi-health/internal/engine"
 	"github.com/opensi-health/opensi-health/internal/httpx"
+	"github.com/opensi-health/opensi-health/internal/human"
 	"github.com/opensi-health/opensi-health/internal/incident"
 	"github.com/opensi-health/opensi-health/internal/indexnow"
 	"github.com/opensi-health/opensi-health/internal/mcp"
@@ -545,6 +546,10 @@ func serve() {
 	app.UseMiddleware(health.Middleware(now))
 	harden(app, s, site, tracker, acct.takesLogos)
 	acct.wire(app, s, acctDeps, st, holder, guard, site, eng, now, uplink)
+	if app.Config.Get("HUMAN_APPOINTMENTS") == "on" && !s.simulate {
+		appointments := human.Register(app, acct.h, st, acct.disp, site, s.baseURL)
+		app.AddCronJob("* * * * *", "human-appointments", whenBooted(&booted, appointments.Tick))
+	}
 	site.Register(app)
 
 	api.New(api.Deps{

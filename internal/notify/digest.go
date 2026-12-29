@@ -649,3 +649,11 @@ func digestEmail(items []store.DigestItem, baseURL, upgrade, count, since string
 
 	return e
 }
+
+// TakeAppointment uses the shared site budget without looking at team plans.
+func (d *Dispatcher) TakeAppointment(ctx context.Context, paid bool) (func(), bool) {
+	if paid {
+		return d.spend(ctx, forPaid)
+	}
+	return d.spend(ctx, forFree)
+}

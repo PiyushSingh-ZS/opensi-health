@@ -1108,6 +1108,8 @@ func (w *Web) Page(ctx *gofr.Context, name string, data map[string]any) (any, er
 		if p.indexed = data["Address"] == ""; !p.indexed {
 			p.PostHogKey, p.AhrefsKey, p.GoogleTagID, p.Consent = "", "", "", false
 		}
+	case name == "app_human":
+		noStats(p)
 	case name == "app_sponsor":
 		// A public page. Once the form was sent it holds an address.
 		if p.indexed = data["Error"] == nil && data["Test"] != true; !p.indexed {
@@ -1337,6 +1339,7 @@ var pageDescs = map[string]string{
 	"app_connected":   "An app and your OpenSI Health account.",
 	"app_watch":       "Type the address of your website or API. We check it and email you when it stops answering. Free, and only you see it.",
 	"app_connect":     "Get told in Slack, Discord or a webhook when a Super Intelligence service has trouble. No account needed.",
+	"app_human":       "Find appointment times at Superhealth Koramangala and get an email when a matching slot opens.",
 	"app_sponsor":     "One company at a time gets a lit sign with its logo in the 3D city on the home page of OpenSI Health. What it costs, the rules, and how to ask.",
 	"app_owner":       "For the people who run a service listed on OpenSI Health: confirm its page and send corrections.",
 	"app_newsletter":  "Confirm or stop the OpenSI Health weekly email.",

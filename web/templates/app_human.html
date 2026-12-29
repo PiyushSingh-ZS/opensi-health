@@ -1,0 +1,74 @@
+{{define "app_human"}}
+<div class="stack lg ph-no-capture">
+<section class="stack sm">
+<div class="between"><span class="pill plain">Superhealth · Koramangala</span><a href="#alerts">Email alerts ↓</a></div>
+<h1>Find an appointment</h1>
+<p class="lead">Choose a time in the next 14 days. You’ll finish booking on Superhealth.</p>
+{{if .Checked}}<p class="small">Checked {{.Checked}} · All times in IST</p>{{end}}
+{{if .Stale}}<p class="notice notice-warn" role="status">{{if .Checked}}Updates are paused. These times may have changed.{{else}}We’re waiting for the first update. Try again in a minute.{{end}} <a href="https://www.superhealth.co.in/appointment/koramangala/doctors" rel="noreferrer">Check Superhealth</a></p>{{end}}
+</section>
+{{if .Doctors}}
+<div class="stack sm" id="find-doctor" hidden>
+<label for="find-name">Doctor or specialty</label>
+<input type="search" class="in" id="find-name" autocomplete="off" placeholder="Search by name or specialty">
+<div class="line">
+<label>Specialty <select class="in" id="find-specialty"><option value="">All specialties</option>{{range .Specialties}}<option>{{.}}</option>{{end}}</select></label>
+<label>Availability <select class="in" id="find-when"><option value="">All doctors</option><option value="any">Open times only</option><option value="sat">Saturdays</option><option value="nine">9 to 9:45 am</option></select></label>
+</div>
+<p id="find-count" class="small" role="status"></p>
+</div>
+<section class="stack" aria-label="Doctors by next opening">
+{{range .Doctors}}
+<article class="card pad stack" data-doctor="{{.ID}}" data-specialty="{{.Specialty}}">
+<div class="between"><div><p class="small">{{.Specialty}}</p><h2>{{.Name}}</h2></div>
+{{if and $.Session $.Mail}}<a href="#alerts" data-follow="{{.ID}}">Get alerts</a>{{end}}</div>
+{{range $i,$day:=.Days}}
+<details data-day {{if eq $i 0}}open{{end}}><summary>{{$day.Label}} · <span>{{len .Times}} open</span></summary>
+<div class="line">{{range .Times}}<a class="btn2 num" data-at="{{.Flags}}" href="{{.URL}}" rel="noreferrer">{{.Clock}}</a>{{end}}</div>
+</details>{{else}}<p class="small">No times listed in the next two weeks.</p>{{end}}
+</article>
+{{end}}
+</section>
+{{end}}
+<section id="alerts" class="card pad stack">
+<h2>Email alerts</h2>
+{{if not .Mail}}<p>Appointment emails are unavailable here.</p>
+{{else}}
+<p>Your first unique opening is free. We count a doctor, date and start time once, even if the slot reopens.</p>
+{{if not .Session}}
+{{if .Google}}<a class="btn" href="/auth/google?next=/human">Continue with Google</a>{{end}}
+<a class="btn2" href="/signin?next=/human">Sign in to set alerts</a>
+{{else}}
+<p class="small">Alerts go to {{.Session.Email}}. An email can include a doctor’s name and appointment time. You can stop these alerts here.</p>
+{{if .Until}}<p class="notice notice-ok">Pass active until {{.Until}} IST · {{.Remaining}} of 10 left today</p>
+{{else if .Remaining}}<b>1 free alert left</b>{{else}}<b>You’ve used your free alert. Emails are paused.</b>{{end}}
+{{range .Watches}}
+<form class="between" method="post" action="/human">
+<input type="hidden" name="csrf" value="{{$.Session.CSRF}}"><input type="hidden" name="target" value="{{.Target}}">
+<p><b>{{.Name}}</b><br>{{.When}}</p>
+<button class="btn2" name="action" value="stop">Stop alerts</button>
+</form>
+{{end}}
+{{if .Targets}}
+<form class="stack sm" method="post" action="/human">
+<input type="hidden" name="csrf" value="{{.Session.CSRF}}">
+<label for="watch-doctor">Doctor or specialty</label>
+<select class="in" id="watch-doctor" name="target" required><option value="">Choose who to follow</option>{{range .Targets}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select>
+<label for="watch-when">When can you go?</label>
+<select class="in" id="watch-when" name="schedule">{{range .Schedules}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select>
+<button class="btn" name="action" value="watch">Save email alert</button>
+<p class="fine">Saving again for the same doctor or specialty replaces that schedule. We start with the earliest matching openings, including ones already listed.</p>
+</form>
+{{end}}{{end}}
+{{if and .Selling (not .Until)}}
+<h3>14 days of alerts · ₹99</h3>
+<p>Up to 10 unique openings each day across your whole list. Your allowance resets at midnight IST. Pay once with Dodo Payments. No automatic renewal.</p>
+{{if .Session}}<form method="post" action="/human"><input type="hidden" name="csrf" value="{{.Session.CSRF}}">
+<button type="submit" name="action" value="buy" class="btn2">{{if .Test}}Test checkout{{else}}Get the ₹99 pass{{end}}</button></form>{{end}}
+<p class="fine">The pass starts when payment is confirmed. It covers email alerts only. An alert does not reserve a slot. <a href="/refund">Refund policy</a></p>
+{{end}}
+{{end}}
+</section>
+</div>
+<script defer src="{{asset "human.js"}}"></script>
+{{end}}
