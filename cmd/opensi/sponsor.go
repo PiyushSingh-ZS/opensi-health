@@ -57,8 +57,8 @@ func (a *accounts) wireSponsors(app *gofr.App, s settings, holder *config.Holder
 	site.Sponsors = func(admin bool) web.SponsorSpot {
 		spot := web.SponsorSpot{Open: a.sponsors.Sells(admin)}
 
-		if o, ok := a.sponsors.Sign(admin); ok {
-			spot.Sign = web.NewSponsorSign(o.Name, o.URL, account.SponsorLogoURL(o.LogoID), o.End())
+		for _, o := range a.sponsors.Signs(admin) {
+			spot.Signs = append(spot.Signs, web.NewSponsorSign(o.Name, o.URL, account.SponsorLogoURL(o.LogoID), o.End(), o.Seat))
 		}
 
 		return spot
@@ -123,7 +123,7 @@ func (a *accounts) loadSponsors(ctx *gofr.Context) {
 
 // mailSponsors is the sponsors' part of the minute job that sends on its own:
 // money that is owed back, a look at their websites, then the emails.
-func (a *accounts) mailSponsors(ctx *gofr.Context, stop <-chan struct{}) {
+func (a *accounts) mailSponsors(ctx context.Context, stop <-chan struct{}) {
 	if a.sponsors == nil {
 		return
 	}

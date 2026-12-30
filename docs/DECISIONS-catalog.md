@@ -42,7 +42,7 @@ provider, so every model ID is "listed by the vendor", never "answered OK".
 | `official` | `gworkspace` reads Google's Workspace dashboard `incidents.json` for one product, named by its id in `#component=<id>`, never by name. An incident is open while it has no `end` and its latest update is not `AVAILABLE`. `status_impact` gives the state: `SERVICE_OUTAGE` major, `SERVICE_DISRUPTION` partial, anything else degraded. The title is the first line of `external_desc` after its "Title"/"Summary" heading. | The list covers every Workspace product; "Gemini Admin Console" holds the word Gemini and is another product. Field names fetched live on 2026-12-22. |
 | `official` | `gcloud` reads Google Cloud's `incidents.json` (the shape of the Workspace one) for the whole cloud, so it takes no `#component`. Per open incident: `SERVICE_OUTAGE` on 10 or more products is major; any other `SERVICE_OUTAGE`, or `SERVICE_DISRUPTION` on 5 or more, partial; anything else degraded. The worst open incident is the state, the latest-begun one the title, which names up to three products and three places. Long-running ones are each followed as an incident of its own, with its own title and start. | The list covers every product and region: a problem in one of them must not read as Google Cloud being down. The thresholds are a judgement call. |
 | `official` | `awshealth` reads AWS Health's `/public/currentevents` (UTF-16 with a byte order mark; UTF-8 is taken too). Every listed event is current unless it, or its newest log entry, has status 0. Status 3 in 10 or more regions is major; in 3 or more, or in "Global", partial; any other open event degraded. The title names the service and region of the most recently started event and counts the rest. Long-running events are not counted into one title: each is an incident of its own, with its own title and start (the feed's `date`, seconds since 1970, so UTC). | AWS listed disruptions in UAE and Bahrain that had been open since March 2026: two regions, not an AWS outage. The thresholds are a judgement call. |
-| `official` | `whole: true` on `official:` marks the page of a whole platform (statuspage, incidentio or rss; never narrowed to components). On a summary page the state is the page's indicator (major only when it says critical), an incident's title is opened by the components it lists unless its name already holds the first, and a running maintenance window does not change the state. On a feed, whose state is read from words, it is partial at most. | Cloudflare has dozens of places in partial outage or maintenance on any day; Azure's feed gives no impact, so a one-region "outage" read as major. |
+| `official` | `whole: true` on `official:` marks the page of a whole platform (any format; never narrowed to components). On a summary page the state is the page's indicator (major only when it says critical), an incident's title is opened by the components it lists unless its name already holds the first, and a running maintenance window does not change the state. On a feed, whose state is read from words, and on an Instatus summary, which lists no parts, it is partial at most. | Cloudflare has dozens of places in partial outage or maintenance on any day; Azure's feed gives no impact, so a one-region "outage" read as major. |
 | `official` | `rhealth` reads an rhealth.dev public status page (`/api/v1/public/status/<page>`): every part up is operational, some down partial, all down major, any other part status degraded. | zop.dev's own status page (`zop.dev/status`) reads this endpoint. |
 | `official` | AWS feed dates carry zone names ("PDT"); Go parses an unknown zone name as UTC. | Incident start from the AWS feed can be off by the zone offset. Not fixed. |
 | `http` | 2xx and 3xx are up; the expected text is searched in the first 256 KiB. | As specified. A redirect is followed only within the host; any other 3xx is the answer. |
@@ -373,8 +373,117 @@ Voyage AI, left out in section 8, is in this batch, read from the feed of
 | Sentry, Apollo.io, Mixpanel, New Relic, Linear, Jira, Confluence, Asana, monday.com, HubSpot, Box, Dropbox, Webflow, Postman, Buildkite, Cloudinary, Pulumi, Contentful, Sanity, Plaid | Assistants connect to them; that is not a reason to list a service. |
 | Figma, Lightning AI, SambaNova, Labelbox | A feed has no severity, and the words of theirs read too high. Replaying the first post of each incident listed on 2026-12-24, those read as a major outage that the page itself marks minor or none: 10 of 24, 5 of 25, 2 of 14 and 2 of 14. The other feeds not marked `whole` had at most 2, and at most 1 where they list fewer than 24. |
 | Firebase | Its page sends incidents of Firestore, Authentication, Functions and Storage to the Google Cloud page, so it would have read operational during them. |
-| Koyeb | Its page lists each region, and an outage of one would have read as all of it. The Instatus format has no `whole`. |
+| Koyeb | Its page lists each region, and an outage of one would have read as all of it. The Instatus format had no `whole` then. |
 | Calendly | Its feed has moved to `calendlystatus.com`, which was not read. |
 
 Lambda, left out in section 8, is in this batch: `status.lambda.com` now
 answers.
+
+## 10. Added on 2026-12-26: a third batch
+
+56 services in `catalog/*_3.yaml`, each with its official status source only: no
+key, no model call, no website check. For each one, the source, the public
+status page and the company's own site were read on 2026-12-26. Every source
+said operational that day, and so did its page. They were read one by one, not
+through the site's own reader: `TestLiveCatalogSources` reads them all through
+it, and has to pass before the release that adds them. The workflow
+`catalog-live` runs it on a pull request that changes the catalog.
+
+| Choice | Why |
+|--------|-----|
+| Bubble, Framer, Retool and Builder.io are coding tools. | Each sells building an app or a site with AI, in the first lines of its own site. |
+| Neo4j Aura, Turso, Deno Deploy and Descope are under data, hosting and sign-in. | Each says on its own site that AI agents run on it. |
+| Neo4j, Hyperstack, Retool, Bubble, Builder.io, Legora, Hebbia, Riverside, Extend and Vellum are marked `whole: true`. | Their pages list many products or places. An incident in one of them is not all of it down. |
+| Bubble, Extend, Legora and Hebbia also have `major_if_all_out`: they read as a major outage only where every part their page lists is out, and else as a partial one at most. | A critical headline can stand while one part is out and the others are up. The services listed before this release read as they did. |
+| Deno Deploy, Mathpix, Copyleaks, Elicit, Graphite, Descope, Recraft and Soniox are marked `whole: true`. On an Instatus page that is a partial outage at most. | Their pages cover several parts, and the summary lists none of them, so nothing shows that all of it is out. |
+| On the feed of any `whole` platform, running maintenance changes nothing unless its words put it on all services or the whole platform, or call the service by name unavailable, offline or down, or it is an emergency one whose title says no more than that and the service's name. A sentence that begins with "if", or goes on with "in" a place or part, does not count. An open incident comes before it. | A platform has maintenance in some place most of the time. This holds for the platforms listed before too. |
+| There, an entry that speaks of maintenance is an incident when its title has a word of a fault (error, outage, unavailable, down, degraded, issue) or its newest update is investigating, identified or monitoring. Where the update says in progress, verifying, scheduled or completed it is none, whatever the title says; without a state the title's words say it, and "scheduled" or "planned" before an outage is planned work. A page that files it as maintenance is believed. "Downtime" is no such word. | "Errors during scheduled maintenance" is an incident. Planned work speaks of its downtime. |
+| Every part is out, for `major_if_all_out`, when one is and each other is out or under maintenance, docs and websites aside. `TestLiveCatalogSources` prints the parts of those pages. | A docs page that is up says nothing of the service. |
+| Where a page lists a supplier's own parts beside the service's, `exclude_components` names them: Amp, Bubble, Descript, Fly.io, Gumloop, Lambda, Netlify, Relevance AI, Speak, Vapi, Vercel, Voiceflow and Windsurf. Their parts and incidents that name only them are not read; an incident that names an own part too, or no part, counts. A `covers` sentence that only said such parts can show is gone; Vapi keeps its own, which tells of its phone integrations. Regions named after a cloud, models a company serves itself and its own integrations are its own. | A supplier's fault is not the service's unless its own parts show it. A new part of its own counts by itself. |
+| Where a service has `major_if_all_out`, the choice "Major outage only" says that the page shows one only when every part is out. | Docker lists 21 parts; all out at once is rare. |
+| An alert for major outages only says that it can never be sent where the page shows none (a `whole` feed or Instatus page, and Slack) and we make no check of our own. | Such an alert would be silent for ever. |
+| Where a status host's `robots.txt` keeps programs out of `/api/`, the source is `/history.rss`. | As in section 9. |
+| `list_services` keeps its text and its data under 35,000 bytes with up to 30 services with a problem: a quiet row has no answer and no link, then rows with a problem are cut to slug, name, status and incident title, then every other row with more to say. The list says what it cut, and no service is left out. | An app cut off the list when it was 55 KB. |
+| Inception says "Model maker". | We do not call its models, so it is not an LLM API here. |
+| Sync Labs is the name, not "sync.". | Its terms call the company so, and a full stop in a name breaks a sentence. |
+
+### Status pages on another address than the company's
+
+A page on a domain of its own counts only where the company itself names it.
+Read on 2026-12-26:
+
+| Page | Where the company names it |
+|------|----------------------------|
+| `www.rimestat.us` | Rime's former page, `rimelabs.statuspage.io`, says it has moved there. |
+| `denostatus.com` | Deno's post-mortem of 2023-08-22, on `deno.com/blog`. |
+| `descopestatus.com` | Descope's service level agreement, `descope.com/sla`. |
+| `www.framerstatus.com` | Framer's team, on `framer.community` under "Ongoing Outage". |
+| `recraft.instatus.com` | The same page is at `status.recraft.ai`, which we link to. |
+
+### Looked up on 2026-12-26 and left out
+
+| Service | Why |
+|---------|-----|
+| Laminar, InVideo, Val Town | Their pages do not monitor their main parts. |
+| Inkeep | Its page counts the status pages of OpenAI and Anthropic as its own. |
+| Fluidstack, Nscale | Their pages hold no parts, or only an example incident. |
+| Scale AI | Its page has said nothing since January 2025. |
+| Scenario | Its status data could not be read through the site's reader. |
+| Devin | We found no page of the company's own that names `www.devinstatus.com`, the page that carries its name. |
+| Rossum, Forethought | Their sites now lead to Coupa and to Zendesk. |
+| Zuplo, Blackbox AI, Drift, Morph, TrueFoundry, Phala, PromptLayer, CodeSandbox, Continue, Smallest AI, Airbyte, Scaleway, Plaud | An old incident, or a part that has been down for weeks, was still open on their pages. We would have shown a fault from the first day. |
+| MongoDB Atlas, Akamai Cloud (Linode) | As in section 9: an incident has been open on their pages for months, and the feed cannot show it. |
+| Twilio, SendGrid | Their pages carry notices of phone carriers all day. |
+| Clay | What its data said and what its page showed did not agree. |
+| Brave Search API | Its page mixes the API with ads and rewards. |
+| Lindy, FlutterFlow, Softr, OpenEvidence, Writesonic, Parasail, Arcee AI | Their pages are made with UptimeRobot, which no prober reads yet. |
+| Vast.ai, Algolia, Redis, Railway, Auth0, SingleStore, Agora, Nanonets, Linkup, Roboflow, Resemble AI | Their pages have a format no prober reads yet, or did not open. |
+| Unkey, Tinybird, Tailscale, Resend, Expo, Codecov, Mux, Statsig, Astronomer, dbt, Lokalise, Smartling, Lucid, Paragon, Meilisearch | Readable, and not close enough to AI. |
+| Suno, Krea, Leonardo.Ai, Venice, SiliconFlow, GMI Cloud, Mixedbread, Murf AI, Captions, OpenArt, Photoroom, Tripo, PlayHT, LTX Studio, GPTZero, Consensus, Shortwave, tl;dv, Hyperbrowser, Bright Data, LanceDB, Snorkel | No status page of theirs answered or was found. |
+
+## 11. Added on 2026-12-26: big services that are not AI
+
+31 services in `catalog/other.yaml`, in a group of their own, "Other big
+services" (`other`). People ask about them as they ask about AI services, and
+the way their status is read is the same.
+
+| Choice | Why |
+|--------|-----|
+| Only the most used ones, each picked by a source that counts people or companies, never from memory. | The site is about AI. A long list of other software would bury that. |
+| They come last in every list, and what is down among them comes after what is down among AI services. | As above. |
+| The home page, its picture, its counts, the share image, the feed of all incidents, the monthly report and the weekly email leave them out. One line under the home page's list leads to them and says when one has a problem. | Those pages speak of AI services, and have to stay true. Existing readers of the feed asked for AI incidents. |
+| No page of theirs calls them a Super Intelligence service (`internal/web/plain.go`), and they have no page of API error codes: its address answers 404 and names their status page. | They are not one, and that page explains the errors of model APIs. |
+| The list of all services that AI apps get counts them apart from the Super Intelligence services. | As the home page does. |
+| All but Slack and Google's are `whole: true`. | A feed says in words what happened, not how much of the service it took. The most such a service can show is a partial outage. |
+| Slack is read from its own status data (`slack`, `/api/v2.0.0/current`), not from its feed. | The feed read degraded from a notice while the page said "up and running" (section 9). The data says of each entry whether it is an incident, an outage or a notice. A notice changes nothing, and an outage is a partial one at most: Slack does not say that all of it is down. An entry is left out only when it is marked resolved, completed, cancelled, scheduled, closed, ended or postponed; one with no title is given one. |
+| Gmail, Google Drive, Meet, Calendar and Docs are read from the Google Workspace status page, each by its product id. | It is where Google posts their incidents. An id that stops being used would read as no incident: `TestLiveCatalogSources` looks each id and its name up in `products.json`, and the reader gives no status when nothing is open under the id and the latest incident of a product's name is under another. |
+| Figma and npm, left out in section 9, are in this group. | Figma's feed used the words of a major outage for small incidents; with `whole` it can't read higher than partial. npm was left out for not being close to AI, which this group does not ask. |
+| Docker is read from its summary, with `whole`, for all of Docker. | Section 9 left it out because its page could not be narrowed to Docker Hub. It is not narrowed here. It has `major_if_all_out` too (section 10): a critical headline with one part out is a partial outage. |
+
+### Why these
+
+| Services | Source |
+|----------|--------|
+| Reddit, Wikipedia, Twitch, Discord | Among the 50 most visited websites, Similarweb, August 2026 |
+| Slack, Gmail, Google Drive, Google Meet, Google Calendar, Google Docs, Zoom, Jira, Figma, 1Password, Docker | Torii's list of the most used work apps, November 2026, and Okta's Businesses at Work, 2026 (Google Workspace as one app) |
+| Confluence, npm | Stack Overflow's survey of 2026: over half of those asked use them, among those who use tools of their kind |
+| HubSpot, Webflow, CircleCI, Typeform, Dropbox, Postman | Cledara's 50 most bought software, 2026 |
+| Sentry, New Relic | Ramp's figures of what companies pay for, December 2026 |
+| Wix, Squarespace | W3Techs' share of all websites |
+| Duolingo | 153 million people a month, its report of the third quarter of 2026 |
+| Epic Games | 317 million people on PC, its review of 2025 |
+| Strava | 250 million accounts, its own news of 2 December 2026 |
+| Canvas LMS | Over 30 million people, its maker's figure of 2019: old, and the newest found |
+
+### Looked up on 2026-12-26 and left out
+
+| Service | Why |
+|---------|-----|
+| Shopify, GoDaddy, Airtable | Their feeds did not open to a program. |
+| Roblox | Its `robots.txt` keeps programs away from its feed. |
+| Stripe, PayPal, PlayStation, Salesforce, Zendesk, Datadog, PagerDuty, Webex, Adobe, Apple, Spotify, Okta, Docusign | Their pages have a format no prober reads yet, or did not open. |
+| Coinbase, Square | A fault in one part was open for days. A feed cannot say that it is only that part. |
+| GitLab, Miro | A page of another maker, not read; regions only. |
+| Trello, Asana, monday.com, Box, Bitbucket, Snyk, Vimeo, Patreon, Linear | Readable. No source of today puts them among the most used. |
+| WhatsApp, Instagram, Facebook | Meta's status page covers its products for businesses, and has no data that a program can read. |
+| YouTube, TikTok, X, Netflix | A search found no status page of theirs for the public. |

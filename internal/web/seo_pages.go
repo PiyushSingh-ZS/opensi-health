@@ -487,7 +487,24 @@ func lastOf(list []*incident.Incident) *incident.Incident {
 		}
 	}
 
-	return last
+	// Of those over the same time as that one, the worst is named.
+	worse := func(inc *incident.Incident) status.Status {
+		if inc.Minor() {
+			return status.Operational
+		}
+
+		return inc.Level()
+	}
+	over := func(a, b *incident.Incident) bool { return b.Open() || a.LongSince().Before(b.Ended()) }
+	worst := last
+
+	for _, inc := range list {
+		if rank(inc) == rank(last) && worse(inc) > worse(worst) && over(inc, last) && over(last, inc) {
+			worst = inc
+		}
+	}
+
+	return worst
 }
 
 func (w *Web) outagePaths(s *engine.Snapshot) []string {
@@ -523,6 +540,8 @@ func (w *Web) outages(ctx *gofr.Context) (any, error) {
 
 		v := p.S.Service(main)
 
+		p.about(v)
+
 		o, ok := outagesOf(p.S, v, p.Now)
 		if !ok && noSource(v) {
 			return "", nil, w.unknown(slug)
@@ -549,7 +568,7 @@ func (w *Web) outages(ctx *gofr.Context) (any, error) {
 		}
 
 		p.Title = titled(name+" outages and incident history", name+" outage history", name+" outages")
-		p.OG = w.BaseURL + "/og/" + v.Def.Slug + ".png"
+		p.share(v.Def.Slug, shareAlt(v), v.Status)
 		p.Nav, p.Live, p.LiveURL = "incidents", true, path
 		p.crumbs(Crumb{v.Def.Category.Plural(), "/tools/" + string(v.Def.Category)}, Crumb{name, "/status/" + v.Def.Slug}, Crumb{"Outages", ""})
 
@@ -597,11 +616,16 @@ func (w *Web) outages(ctx *gofr.Context) (any, error) {
 			case last.Recovering():
 				lastA = "It" + beganOn(last) + " and seems to be over: " + quietSince(last, p.Now) + "."
 			case apartStart(last) && last.Open():
-				lastA = fmt.Sprintf("It is happening now: %s. %s.", severity, longSince(last))
+				// The sentence has said "now" once.
+				lastA = fmt.Sprintf("It is happening now: %s. %s.", strings.TrimSuffix(severity, " now"), longSince(last))
 			case apartStart(last):
 				lastA = fmt.Sprintf("%s: %s. It ended on %s.", longSince(last), severity, last.Ended().UTC().Format(stampLayout))
+			case last.Open() && !last.Minor() && !last.OneLevel():
+				lastA = fmt.Sprintf("It is happening now: an incident since %s, %s so far. %s", when, incident.Human(last.ShownDuration(p.Now)), last.ShownLine())
 			case last.Open():
 				lastA = fmt.Sprintf("It is happening now: %s since %s, %s so far.", severity, when, incident.Human(last.ShownDuration(p.Now)))
+			case !last.Minor() && !last.OneLevel():
+				lastA = fmt.Sprintf("On %s: an incident of %s, %s at its worst.", when, last.DurationText(p.Now), last.Severity.Shown())
 			default:
 				lastA = fmt.Sprintf("On %s: %s for %s.", when, severity, last.DurationText(p.Now))
 			}
@@ -815,7 +839,8 @@ func against(a, b time.Duration) string {
 
 // RangeChart is the first-token chart of one range.
 type RangeChart struct {
-	Label      string
+	Label      string // "Last 24 hours"
+	Short      string // "24 hours", where the choice is among a few
 	Chart      Chart
 	Hover      string
 	RangeStart string
@@ -828,7 +853,7 @@ func rangeCharts(series map[string][]engine.Pt, now time.Time) []RangeChart {
 
 	for _, r := range engine.Ranges {
 		if c := TTFTChart(series[r], now); c.Has && len(series[r]) >= 2 {
-			out = append(out, RangeChart{Label: rangeLabels[r], Chart: c, Hover: TTFTHover(series[r], now), RangeStart: rangeStart(series[r], now)})
+			out = append(out, RangeChart{Label: rangeLabels[r], Short: strings.TrimPrefix(rangeLabels[r], "Last "), Chart: c, Hover: TTFTHover(series[r], now), RangeStart: rangeStart(series[r], now)})
 		}
 	}
 
@@ -898,7 +923,7 @@ func (w *Web) latency(ctx *gofr.Context) (any, error) {
 		p.Title = titled(name+" latency and performance", name+" latency")
 		p.Desc = fmt.Sprintf("%s latency: p95 time to first token %s %s, across %d %s. Super Intelligence (AI) speed from real calls.",
 			apiName(name), MS(lead), window, len(rows), plural(len(rows), "model", "models"))
-		p.OG = w.BaseURL + "/og/" + v.Def.Slug + ".png"
+		p.share(v.Def.Slug, shareAlt(v), v.Status)
 		p.Nav, p.Live, p.LiveURL = "status", true, path
 		p.crumbs(Crumb{v.Def.Category.Plural(), "/tools/" + string(v.Def.Category)}, Crumb{name, "/status/" + v.Def.Slug}, Crumb{"Latency", ""})
 		p.JSONLD = append(p.JSONLD, JSONLD(map[string]any{
@@ -937,6 +962,7 @@ var fastestKinds = map[catalog.Category]string{
 	catalog.CatMedia:     "voice, image and video API",
 	catalog.CatAgents:    "agent and context tool",
 	catalog.CatInfra:     "cloud and data service",
+	catalog.CatOther:     "big service",
 }
 
 // fastIn is the ranking of one region narrowed to one category, or nil when
@@ -1293,7 +1319,7 @@ func (w *Web) uptimeMonth(ctx *gofr.Context) (any, error) {
 			about += " No readings for " + incident.Human(row.Unread) + " of the month." + unreadSince(rep.UnreadSince)
 		}
 
-		p.OG = w.BaseURL + "/og/" + v.Def.Slug + ".png"
+		p.share(v.Def.Slug, shareAlt(v), v.Status)
 		p.Nav = "reports"
 		p.crumbs(Crumb{v.Def.Category.Plural(), "/tools/" + string(v.Def.Category)}, Crumb{name, "/status/" + v.Def.Slug}, Crumb{strings.ToUpper(what[:1]) + what[1:] + ", " + label, ""})
 		p.JSONLD = append(p.JSONLD, JSONLD(map[string]any{
@@ -1469,7 +1495,7 @@ func (w *Web) alternatives(ctx *gofr.Context) (any, error) {
 		// The picture of a service has the status of its official page, which
 		// may be of another product than the one ranked here.
 		if compared(v) == v {
-			p.OG = w.BaseURL + "/og/" + v.Def.Slug + ".png"
+			p.share(v.Def.Slug, shareAlt(v), v.Status)
 		}
 
 		p.Nav, p.Live, p.LiveURL = "tools", true, path

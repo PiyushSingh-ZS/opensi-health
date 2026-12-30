@@ -7,14 +7,10 @@
 #           service (`domains:`), and its site is answered with the service's
 #           own page.
 # names:    names people know, beside the names of the catalog's services. A
-#           site whose name looks like one of them is looked at by hand before
-#           it gets a page.
-# common:   names of services that are also everyday words. Such a name counts
-#           only as a whole label: "notion.example" does, "notional.example"
-#           does not. One that is under names: too also counts between hyphens:
-#           "notion-login.example" does.
-# ordinary: everyday words that hold a name or are a letter away from one.
-#           They are read as ordinary words.
+#           site with a name close to one of them may wait before it gets a
+#           page.
+# common:   names of services that are also everyday words.
+# ordinary: everyday words, read as ordinary words.
 
 names:
   - chatgpt
@@ -89,11 +85,15 @@ names:
   - dhl
   - roblox
   - samsung
+  - zoom
+  - slack
+  - discord
 
 common:
   - ada
   - adobe
   - amp
+  - anything
   - apple
   - arcade
   - arize
@@ -101,6 +101,7 @@ common:
   - bedrock
   - binance
   - bolt
+  - bubble
   - cartesia
   - chase
   - chroma
@@ -108,20 +109,33 @@ common:
   - codex
   - cohere
   - composio
+  - confluence
   - convex
   - daily
   - descript
+  - discord
+  - docker
   - dropbox
+  - dust
+  - elicit
+  - extend
+  - factory
   - fireflies
   - fireworks
+  - framer
+  - freed
   - gamma
   - gmail
   - gong
   - grammarly
+  - graphite
   - harvey
+  - heidi
   - hex
   - icloud
+  - inception
   - jasper
+  - julius
   - kernel
   - klarna
   - letta
@@ -138,30 +152,43 @@ common:
   - outlook
   - parallel
   - pinecone
+  - plain
   - poe
   - portkey
+  - postman
+  - pylon
   - read
   - reclaim
+  - recraft
   - relevance
   - render
   - replicate
+  - retool
   - revolut
+  - rime
+  - riverside
   - runway
+  - sentry
+  - slack
   - smithery
   - snowflake
   - sora
+  - speak
   - stability
   - stripe
   - temporal
   - tinfoil
   - together
+  - twitch
   - twitter
+  - vellum
   - venmo
   - visa
   - warp
   - windsurf
   - writer
   - zelle
+  - zoom
 
 ordinary:
   - amazonas
@@ -184,17 +211,13 @@ domains:
   - augmentcode.com
   - auth0.com
   - base44.com
-  - bfl.ai
-  - bfl.ml
   - bigmodel.cn
   - bitbucket.org
-  - blackforestlabs.ai
   - c.ai
   - capcut.com
   - character.ai
   - chatglm.cn
   - chutes.ai
-  - circleci.com
   - civitai.com
   - clerk.com
   - clickhouse.com
@@ -209,13 +232,11 @@ domains:
   - decagon.ai
   - deepinfra.com
   - devin.ai
-  - docker.com
   - dodopayments.com
   - doubao.com
   - doubleword.ai
   - elastic.co
   - fastly.com
-  - figma.com
   - fin.ai
   - fish.audio
   - fly.io
@@ -256,10 +277,7 @@ domains:
   - morphllm.com
   - n8n.io
   - nebius.com
-  - newrelic.com
   - novita.ai
-  - npmjs.com
-  - npmjs.org
   - okta.com
   - opencode.ai
   - openevidence.com
@@ -279,7 +297,6 @@ domains:
   - quillbot.com
   - railway.com
   - razorpay.com
-  - recraft.ai
   - redis.com
   - redis.io
   - reflection.ai
@@ -292,13 +309,11 @@ domains:
   - sambanova.ai
   - sarvam.ai
   - sendgrid.com
-  - sentry.io
   - serpapi.com
   - sierra.ai
   - siliconflow.cn
   - siliconflow.com
   - snowflake.com
-  - speechify.com
   - speechmatics.com
   - stepfun.ai
   - stepfun.com

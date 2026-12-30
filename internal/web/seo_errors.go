@@ -7,6 +7,7 @@ import (
 	"gofr.dev/pkg/gofr"
 
 	"github.com/opensi-health/opensi-health/internal/engine"
+	"github.com/opensi-health/opensi-health/internal/httpx"
 	"github.com/opensi-health/opensi-health/internal/status"
 )
 
@@ -70,7 +71,7 @@ func errorCodes(v *engine.Service) []ErrorCode {
 // errorsOf reports whether a service has an errors page: one with a status
 // source. Of a service that is "coming soon" we cannot say whether it fails.
 func errorsOf(v *engine.Service) bool {
-	return present(v) && !noSource(v)
+	return present(v) && !noSource(v) && !big(v)
 }
 
 func (w *Web) errorPaths(s *engine.Snapshot) []string {
@@ -87,6 +88,12 @@ func (w *Web) errorPaths(s *engine.Snapshot) []string {
 
 func (w *Web) errorsPage(ctx *gofr.Context) (any, error) {
 	slug := ctx.PathParam("slug")
+
+	// A big service outside the subject has no such page, whatever we could
+	// read of it: that is not a passing fault.
+	if o := w.Engine.Snapshot().Service(slug); o != nil && bigDef(o.Def) {
+		return w.fail(ctx, httpx.NotFound("There is no page of API error codes for "+theName(o.Def.Name)+". Its status is at /status/"+o.Def.Slug+"."))
+	}
 
 	v, main := w.subject(slug)
 	if v == nil || !errorsOf(v) {
@@ -121,7 +128,7 @@ func (w *Web) errorsPage(ctx *gofr.Context) (any, error) {
 			p.Desc = name + " errors explained: 429, 500, 503 and more. We can’t see " + asked + "’s live Super Intelligence (AI) status yet."
 		}
 
-		p.OG = w.BaseURL + "/og/" + v.Def.Slug + ".png"
+		p.share(v.Def.Slug, shareAlt(v), v.Status)
 		p.Nav, p.Live, p.LiveURL = "errors", true, path
 		p.Service = v.Def.Slug
 		p.crumbs(Crumb{v.Def.Category.Plural(), "/tools/" + string(v.Def.Category)}, Crumb{name, "/status/" + live.Def.Slug}, Crumb{"Errors", ""})

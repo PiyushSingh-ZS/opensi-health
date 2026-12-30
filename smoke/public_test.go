@@ -117,7 +117,7 @@ func TestPublicPagesLoad(t *testing.T) {
 		{"/status/" + s.slug, ""},
 		{"/status/" + s.slug + "/" + s.model, ""},
 		{"/is-" + s.slug + "-down", "down right now?"},
-		{"/tools", "Every Super Intelligence service"},
+		{"/tools", "Every service we track"},
 		{"/tools/" + s.category, "live status"},
 		{"/incidents", "Incidents we recorded"},
 		{"/incidents/" + s.incident, ""},
@@ -429,7 +429,7 @@ func TestNotFoundIsAStyledPage(t *testing.T) {
 	p.goTo("/status/no-such-service")
 	p.see("404 page: Live status", p.clickThrough("404 page: Live status", `main a[href="/"]`), 200, "See which AI services are down")
 	p.goTo("/status/no-such-service")
-	p.see("404 page: All Super Intelligence services", p.clickThrough("404 page: All Super Intelligence services", `main a[href="/tools"]`), 200, "Every Super Intelligence service")
+	p.see("404 page: All services", p.clickThrough("404 page: All services", `main a[href="/tools"]`), 200, "Every service we track")
 	p.clean("404 page links", "HTTP 404")
 
 	// A missing image is a 404 too, whatever its body.

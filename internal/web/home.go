@@ -132,6 +132,12 @@ func fineOf(s *engine.Snapshot, l nowLine) fineLine {
 	return f
 }
 
+// NothingElse reports whether there is nothing to say of v beside its status:
+// no open incident, planned work or wave of reports.
+func NothingElse(s *engine.Snapshot, v *engine.Service) bool {
+	return v.Open == nil && len(v.AlsoOpen) == 0 && !otherOpen(s, v) && !v.Maintenance && !v.Crowd.Spike
+}
+
 // otherOpen reports whether the provider's page has an incident open of
 // another product than the one the status is of.
 func otherOpen(s *engine.Snapshot, v *engine.Service) bool {
@@ -476,7 +482,9 @@ func (w *Web) weekly(ctx *gofr.Context) (any, error) {
 
 // homeOf fills the home page from the snapshot the page holds.
 func (w *Web) homeOf(p *Page) *Page {
-	s := p.S
+	// The headline asks about AI services: the page counts those and no other,
+	// and one line leads to the big services beside them.
+	s := p.S.AI()
 	b := w.Config.Get()
 	p.Title = titled(heroTitle(b.Catalog.Asked))
 
@@ -510,6 +518,11 @@ func (w *Web) homeOf(p *Page) *Page {
 	}
 
 	p.Desc = fmt.Sprintf("Live status of %s by OpenSI (Open Super Intelligence). %s.", counted, strings.TrimSuffix(says, "."))
+	p.ShareDesc = strings.TrimSuffix(w.shareOfSite(s, p.Now).State, ".") + ". Live, from official status pages and our own checks. Get an alert when one you use breaks."
+	if s.MonitoringDegraded {
+		p.ShareDesc = checksLate
+	}
+
 	p.Nav, p.Live, p.LiveURL, p.City = "status", true, "/", true
 
 	p.JSONLD = append(p.JSONLD, JSONLD(map[string]any{
@@ -526,7 +539,7 @@ func (w *Web) homeOf(p *Page) *Page {
 		"Fine": fineOf(s, line), "Basis": basisLine(s, w.Config.Get().Cost),
 		"Headline": heroHeadline, "What": whatWeSay(p.OwnApp()), "Tell": tellOf(p.OwnApp(), p.Can(account.FeatureAlerts)), "Channels": p.AlertChannels(), "Sentence": p.aiSentence(), "Now": line, "Board": board,
 		"All": all, "City": w.cityOf(s, p.Now), "Signs": w.signsURL(), "Apps": chooserApps(w.BaseURL+"/mcp", p.MyServices),
-		"Shown": shownTile(board.Watched), "Alert": alertShown(s, p.Now),
+		"Shown": shownTile(board.Watched), "Alert": alertShown(s, p.Now), "More": moreOf(p.S),
 		"Week": weekOf(listed, p.Now), "Latest": latestOf(listed),
 	}
 

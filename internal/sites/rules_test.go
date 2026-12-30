@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/opensi-health/opensi-health/internal/catalog"
 	"github.com/opensi-health/opensi-health/internal/netguard"
 )
 
@@ -39,6 +40,12 @@ func realHeads(t *testing.T) []realHead {
 	return out
 }
 
+func bigSite(c *catalog.Catalog, host string) bool {
+	s := c.ServiceAt(host)
+
+	return s != nil && s.Category == catalog.CatOther
+}
+
 // At most three of the saved home pages of real sites are judged wrong, and
 // no ordinary one is taken for a Super Intelligence product.
 func TestRealHomePagesAreJudgedRight(t *testing.T) {
@@ -52,6 +59,12 @@ func TestRealHomePagesAreJudgedRight(t *testing.T) {
 	wrong, byTerms := 0, 0
 
 	for _, v := range realHeads(t) {
+		// One of the big services that the site watches beside its subject: who
+		// submits it is shown its page.
+		if bigSite(c, v.Host) {
+			continue
+		}
+
 		h := head{Title: v.Title, Rest: []string{v.Description, v.OGTitle, v.OGDescription}}
 		terms, words := judge(h)
 		got := terms || c.ServiceAt(v.Host) != nil || under(listed, v.Host)
@@ -203,7 +216,7 @@ func TestS9OrdinarySitesAreNotHeld(t *testing.T) {
 	for _, v := range realHeads(t) {
 		// The website of a bank is what its name says: that one is looked at.
 		name, _, _ := strings.Cut(v.Host, ".")
-		if !v.Fits && !slices.Contains(c.Fits.Names, name) && l.like(v.Host) {
+		if !v.Fits && !bigSite(c, v.Host) && !slices.Contains(c.Fits.Names, name) && l.like(v.Host) {
 			t.Errorf("%s is held", v.Host)
 		}
 	}

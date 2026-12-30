@@ -114,7 +114,7 @@ func TestBoardAndDirectoryShowOneTilePerProvider(t *testing.T) {
 	}
 
 	// What the home page lists, by its own rule.
-	ranked := w.board(s, now)
+	ranked := w.board(s.AI(), now)
 	onBoard := map[string]bool{}
 
 	for _, tl := range ranked.Watched {
@@ -178,7 +178,7 @@ func TestBoardAndDirectoryShowOneTilePerProvider(t *testing.T) {
 			}
 		}
 
-		if n := len(tileService.FindAllString(body, -1)); n != want || want < 10 || known != ranked.All {
+		if n := len(tileService.FindAllString(body, -1)); n != want || want < 10 || known != len(boardOf(s, now, nil)) || ranked.All != len(boardOf(s.AI(), now, nil)) {
 			t.Errorf("%s: %d tiles for the %d it shows of %d services with a status", name, n, want, known)
 		}
 
@@ -290,7 +290,7 @@ func TestEveryServiceIsOnATileThatAnswersThePointer(t *testing.T) {
 			unmeasuredOne = v
 		}
 
-		if v.Def.Category != catalog.CatLLM && v.Def.Category != catalog.CatGateway {
+		if v.Def.Category != catalog.CatLLM && v.Def.Category != catalog.CatGateway && !big(v) {
 			otherOne = v // the last: far from the catalog's first twelve
 		}
 	}
@@ -304,7 +304,7 @@ func TestEveryServiceIsOnATileThatAnswersThePointer(t *testing.T) {
 		do(t, w.status, in{path: map[string]string{"slug": otherOne.Def.Slug}, header: person})
 	}
 
-	ranked := w.board(s, now)
+	ranked := w.board(s.AI(), now)
 	onBoard := map[string]bool{}
 
 	for _, tl := range ranked.Watched {

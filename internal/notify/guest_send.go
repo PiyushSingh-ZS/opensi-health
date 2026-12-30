@@ -13,9 +13,7 @@ import (
 // order the calls came, so a slow one holds up only itself. A channel that
 // failed lately is started after the others. A send that surely was not taken
 // is tried once more, after every channel that was free has had its first try.
-func (d *Dispatcher) runGuests(ctx context.Context, jobs []job, msg Message, subjectID uint64, event string, key func(job) string, order *turn) {
-	order.wait()
-
+func (d *Dispatcher) runGuests(ctx context.Context, jobs []job, placed func()) {
 	now := d.o.Now()
 	late := map[uint64]int{}
 
@@ -27,27 +25,58 @@ func (d *Dispatcher) runGuests(ctx context.Context, jobs []job, msg Message, sub
 
 	slices.SortStableFunc(jobs, func(a, b job) int { return late[a.channel.ID] - late[b.channel.ID] })
 
+	places := make([]*turn, len(jobs))
+	for i, j := range jobs {
+		places[i] = d.channels.take(j.channel.ID)
+	}
+
+	// The next call about this incident can take its places now.
+	placed()
+
+	// Accounts that agents opened wait for places of their own, and nobody
+	// else waits for them.
+	var wg sync.WaitGroup
+
+	for _, pool := range []struct {
+		agent bool
+		slots chan struct{}
+	}{{false, d.guestSlots}, {true, d.agentSlots}} {
+		var (
+			theirs []job
+			theirP []*turn
+		)
+
+		for i, j := range jobs {
+			if j.match.Agent == pool.agent {
+				theirs, theirP = append(theirs, j), append(theirP, places[i])
+			}
+		}
+
+		wg.Go(func() { d.sendApart(ctx, theirs, theirP, pool.slots) })
+	}
+
+	wg.Wait()
+}
+
+// sendApart is runGuests for the jobs that share slots.
+func (d *Dispatcher) sendApart(ctx context.Context, jobs []job, places []*turn, slots chan struct{}) {
 	var (
-		places    = make([]*turn, len(jobs))
 		free      = make([]bool, len(jobs))
 		first, wg sync.WaitGroup
 	)
 
-	for i, j := range jobs {
-		places[i] = d.channels.take(j.channel.ID)
-
+	for i := range jobs {
 		if free[i] = places[i].ready(); free[i] {
 			first.Add(1)
 		}
 	}
 
-	// The next call about this incident can take its places now.
-	order.done()
+	queued := time.Now()
 
 	for i, j := range jobs {
 		place, atOnce := places[i], free[i]
 		if atOnce {
-			d.guestSlots <- struct{}{}
+			slots <- struct{}{}
 		}
 
 		wg.Go(func() {
@@ -55,24 +84,28 @@ func (d *Dispatcher) runGuests(ctx context.Context, jobs []job, msg Message, sub
 
 			if !atOnce {
 				place.wait()
-				d.guestSlots <- struct{}{}
+				slots <- struct{}{}
 			}
 
-			var err error
+			// One held back by Stop stays claimed, for Resume.
+			// So does one that was paused while it waited.
+			if d.stopped() || d.pausedMeanwhile(ctx, j.id, queued) {
+				<-slots
 
-			id, fresh := d.claim(ctx, j, subjectID, event, key(j))
-			if fresh {
-				err = d.sendGuest(ctx, j.channel, msg)
+				if atOnce {
+					first.Done()
+				}
+
+				return
 			}
 
-			<-d.guestSlots
+			msg := *j.msg
+			err := d.sendGuest(ctx, j.channel, msg)
+
+			<-slots
 
 			if atOnce {
 				first.Done()
-			}
-
-			if !fresh {
-				return
 			}
 
 			if err != nil && notTaken(err) {
@@ -83,12 +116,13 @@ func (d *Dispatcher) runGuests(ctx context.Context, jobs []job, msg Message, sub
 				case <-time.After(d.o.Backoff):
 				}
 
-				d.guestSlots <- struct{}{}
+				slots <- struct{}{}
 				err = d.sendGuest(ctx, j.channel, msg)
-				<-d.guestSlots
+				<-slots
 			}
 
-			d.settle(ctx, j, id, event, err)
+			j.msg = nil // a guest's text is not kept
+			d.settle(ctx, j, j.id, j.event, err)
 		})
 	}
 

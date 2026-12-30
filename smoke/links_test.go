@@ -244,6 +244,8 @@ func TestLinksLeadWhereTheySay(t *testing.T) {
 			return ""
 		}
 
+		p.unfold(sel)
+
 		href := p.str(`document.querySelector(` + q(sel) + `).getAttribute("href")`)
 		label := p.text(sel)
 
@@ -274,7 +276,7 @@ func TestLinksLeadWhereTheySay(t *testing.T) {
 	p.goTo("/")
 	card := name(`#watched a[href^="/status/"] b`)
 	follow("/", "provider card", `#watched a[href^="/status/"]`, card)
-	follow("/", "link All Super Intelligence services", `#watched a[href="/tools"]`, "Every Super Intelligence service")
+	follow("/", "link All services", `#watched a[href="/tools"]`, "Every service we track")
 	follow("/", "How we measure", `#what a[href="/methodology"]`, "")
 	follow("/", "Sign in", `header a[href="/signin"]`, "Sign in")
 
@@ -296,14 +298,22 @@ func TestLinksLeadWhereTheySay(t *testing.T) {
 	follow(st, "button Alert me", `main a.btn[href^="/alerts?service="]`, "Set up alerts")
 	follow(st, "model row", `table a[href^="`+st+`/"]`, "")
 	follow(st, "link Is it down right now", `a[href="/is-`+s.slug+`-down"]`, "down right now?")
-	follow(st, "link to a related service", `.svc-related a[href^="/status/"]`, "")
+	follow(st, "link to a related service", `.svc-page .wall-of a[href^="/status/"]`, "")
 	follow(st, "link to a comparison", `main .ways a[href^="/compare/`+s.slug+`-vs-"]`, " vs ")
 	follow(st, "link Latest reliability report", `main a[href^="/reports/"]`, monthName(s.month))
 
 	p.goTo(st)
 
-	if p.has(`a[href="#failures"]`) && !p.has(`#failures`) {
-		failf(t, "%s: \"See the failed checks\" points at #failures, which is not on the page", st)
+	if p.has(`a[href="#failed-checks"]`) {
+		if !p.has(`#failed-checks`) {
+			failf(t, "%s: \"See the failed checks\" points at #failed-checks, which is not on the page", st)
+		} else {
+			// The checks are folded until somebody wants them, and who follows
+			// the link does.
+			p.click(st+" link See the latest failed checks", `a[href="#failed-checks"]`)
+			p.until(st+" link See the latest failed checks: they show", `location.hash === "#failed-checks" && document.querySelector("#failures table").checkVisibility()`)
+			p.goTo(st)
+		}
 	}
 
 	if off := p.str(`(document.querySelector('main a.btn2[rel~="nofollow"]') || {href: ""}).href`); off != "" && !strings.HasPrefix(off, "https://") {
@@ -319,7 +329,7 @@ func TestLinksLeadWhereTheySay(t *testing.T) {
 	follow(down, "link Turn on alerts", `main ol a[href^="/alerts?service="]`, "Set up alerts")
 	follow(down, "link Full status and history", `main a[href="`+st+`"]`, "")
 	follow(down, "chip Is another service down", `main a.tab[href^="/is-"]`, "down right now?")
-	follow(down, "link All Super Intelligence services", `main a[href="/tools"]`, "Every Super Intelligence service")
+	follow(down, "link All services", `main a[href="/tools"]`, "Every service we track")
 
 	// Incidents.
 	inc := follow("/incidents", "incident row", `main a[href^="/incidents/"]`, "")

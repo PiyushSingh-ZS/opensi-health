@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"html/template"
 	"slices"
 	"sort"
 	"strconv"
@@ -49,9 +50,6 @@ const (
 	// says it.
 	weTell    = "We tell you when either breaks."
 	weTellOne = "We tell you when one breaks."
-
-	// shareClaim is on the share image of a site with nothing read yet.
-	shareClaim = "Every status in one place."
 )
 
 // heroTitle is the page's title: what the headline says, as the question
@@ -112,6 +110,14 @@ func apiChecked(v *engine.Service) bool { return v != nil && measuredHow(v) == h
 // Such a figure is not uptime. Pages call it what it is (reachLine) and never
 // make it the headline number.
 func reachOnly(v *engine.Service) bool { return v != nil && v.Reach }
+
+// besideChecks reports whether a service's pages name our checks that its API
+// server answers before any model call: its figures are of those checks, or
+// they run beside calls to one model of several (I167), also in the first
+// minutes, when there is no figure yet.
+func besideChecks(v *engine.Service) bool {
+	return v.MeasuredVia == "" && (reachOnly(v) || v.OneModel && v.Reached)
+}
 
 // fewCalls is said where a figure would stand and the window holds fewer
 // calls of ours than one needs (engine.MinFigureCalls). fewChecks is the same
@@ -342,11 +348,11 @@ func sourceLine(v *engine.Service) string {
 
 	// Its figures are the endpoint checks: its model calls, made now and
 	// then, are not uptime (I44).
-	if measuredHow(v) == howEndpoint || reachOnly(v) && v.MeasuredVia == "" {
+	if measuredHow(v) == howEndpoint || besideChecks(v) {
 		return fromChecks(v)
 	}
 
-	if d := dailyCalls(v); d != "" {
+	if d := loneCalls(v); d != "" {
 		return "measured with " + d
 	}
 
@@ -384,10 +390,10 @@ func namedFrom(n *catalog.Named, v *engine.Service) string {
 	case v.Source == engine.SourceOfficial:
 		from = ", from its official status page"
 	case v.Source != engine.SourceMeasured:
-	case measuredHow(v) == howEndpoint, reachOnly(v) && v.MeasuredVia == "":
+	case measuredHow(v) == howEndpoint, besideChecks(v):
 		from = ", " + fromChecks(v)
-	case dailyCalls(v) != "":
-		from = ", from our " + dailyCalls(v)
+	case loneCalls(v) != "":
+		from = ", from our " + loneCalls(v)
 	case v.MeasuredVia != "":
 		from = ", from our real calls to its API through " + v.MeasuredVia
 	default:
@@ -439,7 +445,7 @@ func checkedBy(v *engine.Service) string {
 
 		// Few calls are said with how often they run, beside the checks the
 		// figures are made of.
-		if reachOnly(v) && v.MeasuredVia == "" {
+		if besideChecks(v) {
 			parts = append(parts, "our own checks that its API server answers")
 
 			if d := callsPhrase(v); d != "" {
@@ -447,7 +453,7 @@ func checkedBy(v *engine.Service) string {
 			} else {
 				calls = ""
 			}
-		} else if d := dailyCalls(v); d != "" {
+		} else if d := loneCalls(v); d != "" {
 			calls = "our own " + strings.TrimPrefix(d, "one ")
 		}
 
@@ -624,7 +630,7 @@ func checksNow(s *engine.Snapshot, cost *config.Cost, region string) string {
 	}
 
 	if calls {
-		parts = append(parts, "model calls "+callsEvery(asCalled(s, p)))
+		parts = append(parts, "model calls "+callsEvery(asCalled(s, p))+closerIn(called))
 	}
 
 	if len(parts) == 0 {
@@ -660,7 +666,7 @@ func calledCount(s *engine.Snapshot, cost *config.Cost) int { return len(callers
 //
 //	Today we read the official status pages of N services and count user reports. For
 //	Anthropic and OpenRouter we also check every 60 s that the API server
-//	answers. We don’t run model calls yet.
+//	answers. No model calls run right now.
 //
 // Every part is counted, never written in: the providers whose official
 // status page we read (each provider once, as the pages list them), the
@@ -692,7 +698,7 @@ func todayLine(s *engine.Snapshot, cost *config.Cost) string {
 	}
 
 	if len(called) == 0 {
-		b.WriteString(" We don’t run model calls yet.")
+		b.WriteString(" No model calls run right now.")
 	} else {
 		b.WriteString(callsSentence(s, p, calls, called))
 	}
@@ -733,7 +739,7 @@ func callsSentence(s *engine.Snapshot, p config.Profile, calls map[*engine.Servi
 		what = one[0]
 	}
 
-	return " We call " + what + " " + callsEvery(asCalled(s, p)) + "."
+	return " We call " + what + " " + callsEvery(asCalled(s, p)) + closerIn(calls) + "."
 }
 
 // mutePages names the services of the directory whose status page gives no
@@ -817,7 +823,7 @@ func categoryLead(s *engine.Snapshot, cost *config.Cost, cat catalog.Category) (
 func underTitle(v *engine.Service, source string) []string {
 	var parts []string
 
-	if v.Def.Category != catalog.CatInfra {
+	if v.Def.Category != catalog.CatInfra && !big(v) {
 		parts = append(parts, "Super Intelligence service")
 	}
 
@@ -830,6 +836,58 @@ func underTitle(v *engine.Service, source string) []string {
 	}
 
 	return append(parts, source)
+}
+
+// pageSentence is the sentence under the answer of a service that only its
+// status page speaks for. With a reading of ours too, verdictOf says both. A
+// page that gave no status is said to, so that it never stands as a source.
+func pageSentence(v *engine.Service) string {
+	if v.HasO && v.Official == status.NoData && !Blind(v) {
+		return capital(noReading(v)) + "."
+	}
+
+	if !pageSays(v) {
+		return ""
+	}
+
+	clause := readingClause(v, v.Def.Name)
+
+	return strings.Replace(clause, pageName(v)+" status page", "The official "+v.Def.OfficialOwner()+" status page", 1) + "."
+}
+
+// sourced puts the link to a service's status page on the words that name it,
+// in the first of the lines that does, so that it takes no line of its own.
+// Where none does, the last line gets the words too: a status always leads to
+// its source.
+func sourced(v *engine.Service, lines []string) []template.HTML {
+	out := make([]template.HTML, len(lines))
+	for i, l := range lines {
+		out[i] = template.HTML(template.HTMLEscapeString(l)) //nolint:gosec // escaped here
+	}
+
+	page := v.Def.OfficialPage()
+	if page == "" || len(lines) == 0 {
+		return out
+	}
+
+	link := func(words string) string {
+		return `<a href="` + template.HTMLEscapeString(page) + `" rel="noopener nofollow">` + template.HTMLEscapeString(words) + "</a>"
+	}
+
+	for i, l := range lines {
+		for _, words := range []string{"official " + v.Def.OfficialOwner() + " status page", pageName(v) + " status page", "official status page", "status page"} {
+			if before, after, ok := strings.Cut(l, words); ok {
+				out[i] = template.HTML(template.HTMLEscapeString(before) + link(words) + template.HTMLEscapeString(after)) //nolint:gosec // escaped here
+
+				return out
+			}
+		}
+	}
+
+	last := len(out) - 1
+	out[last] += template.HTML(` <i>· </i>` + link("official status page")) //nolint:gosec // escaped in link
+
+	return out
 }
 
 // signalsOf counts what a status on this site can rest on: the providers whose
@@ -1037,7 +1095,7 @@ func (w *Web) facts(b *config.Bundle, s *engine.Snapshot) Facts {
 	f.LongestLimit = Span(longest)
 
 	if b.Cost.Adaptive.Enabled {
-		f.Burst, f.Quiet = Span(b.Cost.Adaptive.BurstEvery.D()), Span(b.Cost.Adaptive.CalmAfter.D())
+		f.Burst, f.Quiet = Span(sched.Whole(b.Cost.Adaptive.BurstEvery.D())), Span(b.Cost.Adaptive.CalmAfter.D())
 	}
 
 	// The 4xx answers that are about our key, not about the provider.
@@ -1156,6 +1214,13 @@ func isDownSteps(v *engine.Service, app bool) []string {
 
 	if !app && platform(v) {
 		return platformSteps(v)
+	}
+
+	if big(v) {
+		return []string{
+			"Check your own connection and sign-in first, or try another browser or device. For work, ask whether others in your team see the same.",
+			"Look at the official status page for the part you use.",
+		}
 	}
 
 	if app || v.Def.Category.App() {
@@ -1420,19 +1485,33 @@ func verdictOf(v *engine.Service) Verdict {
 	// Our calls reach the API. Where the page covers more, they are not said
 	// to agree on all of it.
 	part := forPart(v, "with", v.Def.Name)
-	reached := "our own checks of " + theName(calledName(v))
+	reached, mine := "our own checks of "+theName(calledName(v)), "Our own checks find"
+
+	// One model of several speaks for itself alone (I167).
+	lone := loneModel(v)
+	if lone != "" && !serverFails(v) {
+		reached, mine = "our own calls to "+lone, "Our own calls to "+lone+" find"
+	}
 
 	switch ours, theirs := v.Measured.Bad(), v.Official.Bad(); {
 	case ours && theirs && part != "":
 		return Verdict{Text: page + " reports a problem" + part + ", and " + reached + " find one too.", Agree: true}
 	case ours && theirs:
+		if lone != "" {
+			return Verdict{Text: page + " reports a problem, and " + reached + " find one too.", Agree: true}
+		}
+
 		return Verdict{Text: page + " and our own checks agree: there is a problem.", Agree: true}
+	case theirs && lone != "" && !lastCalls(v):
+		return Verdict{Text: page + " reports a problem. Our own calls to " + lone + ", the only model " + v.WeCall() + ", don’t show one."}
+	case theirs && lone != "":
+		return Verdict{Text: page + " reports a problem. " + lastCall(v) + ", the only model " + v.WeCall() + ", got an answer."}
 	case theirs:
 		return Verdict{Text: page + " reports a problem. Our own checks are answered normally."}
 	case ours && stillListed(v):
-		return Verdict{Text: "Our own checks find a problem. " + page + " " + stillOpen + "."}
+		return Verdict{Text: mine + " a problem. " + page + " " + stillOpen + "."}
 	case ours:
-		return Verdict{Text: "Our own checks find a problem. " + page + " reports none" + forPart(v, "for", v.Def.Name) + "."}
+		return Verdict{Text: mine + " a problem. " + page + " reports none" + forPart(v, "for", v.Def.Name) + "."}
 	case stillListed(v):
 		return Verdict{Text: page + " " + stillOpen + ". Our own checks find no problem.", Agree: true}
 	}

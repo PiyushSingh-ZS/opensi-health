@@ -25,6 +25,7 @@ import (
 	"github.com/opensi-health/opensi-health/internal/probe"
 	"github.com/opensi-health/opensi-health/internal/status"
 	"github.com/opensi-health/opensi-health/internal/store"
+	"github.com/opensi-health/opensi-health/internal/usage"
 )
 
 // Cookie names.
@@ -79,6 +80,12 @@ type ServiceRef struct {
 	Label string
 	// Drift: drift checks run on the service, so a drift alert can be set.
 	Drift bool
+	// NoMajor: nothing we read of the service can show a major outage, so an
+	// alert for major outages only would never be sent.
+	NoMajor bool
+	// AllOut: its status page shows a major outage only when every part is
+	// out, and we make no check of our own.
+	AllOut bool
 	// Kind is how a check of the customer's own calls this service: the
 	// prober kind of its first model monitor. Empty when it has none, and
 	// then the service is not offered for such a check. BaseURL and Model
@@ -147,6 +154,11 @@ type Alerts interface {
 	AddChannel(ctx context.Context, in ChannelInput) (secret string, err error)
 	SetRule(ctx context.Context, teamID, id uint64, sev status.Status, channels []uint64) error
 	RenameChannel(ctx context.Context, teamID, id uint64, name string) error
+	// PauseRules and PauseChannel stop sending and start again; nothing is
+	// removed. ChannelAt finds the team's channel with an address.
+	PauseRules(ctx context.Context, teamID uint64, plan Plan, ids []uint64, paused bool) error
+	PauseChannel(ctx context.Context, teamID, id uint64, paused bool) error
+	ChannelAt(ctx context.Context, teamID uint64, kind, rawURL string) (store.AlertChannel, bool, error)
 	// RemoveRules and RemoveChannel remove, and return what Undo takes the
 	// removal back by, for UndoFor.
 	RemoveRules(ctx context.Context, teamID uint64, ids []uint64) (n int, undo uint64, err error)
@@ -185,6 +197,7 @@ type Repo interface {
 	ProfileRepo
 	AppRepo
 	UsesRepo
+	AgentRepo
 	FreeProRepo
 	OffersRepo
 }
@@ -228,6 +241,11 @@ type Deps struct {
 	// created, a checkout started). distinctID is "" for a visitor who is not
 	// signed in.
 	Track func(distinctID, event string, props map[string]any)
+	// Here, when set, is told who is behind a request, and Did what a visitor
+	// just did that the address alone does not show (package usage). Neither
+	// sends anything anywhere.
+	Here func(ctx context.Context, s *Session, app bool)
+	Did  func(ctx context.Context, event string)
 	// Visitor reads the browser's anonymous analytics id from a request's
 	// cookies, or gives "" (analytics.BrowserID). Nil: no event is tied to a
 	// visitor who is not signed in.
@@ -248,6 +266,10 @@ type Deps struct {
 	// for itself (SITES_PRIVATE). Public says that the public side is on too.
 	My     *myservices.Manager
 	Public bool
+
+	// AgentSignup lets an agent with nobody to sign in open an account of its
+	// own (AGENT_SIGNUP).
+	AgentSignup bool
 
 	BaseURL            string
 	SessionSecret      string
@@ -298,6 +320,7 @@ func ConfigFrom(cfg Getter, log Logger) Deps {
 		Logger: log, Cipher: cipher,
 		BaseURL:            strings.TrimRight(cfg.Get("BASE_URL"), "/"),
 		SessionSecret:      cfg.Get("SESSION_SECRET"),
+		AgentSignup:        strings.EqualFold(strings.TrimSpace(cfg.Get("AGENT_SIGNUP")), "on"),
 		GoogleClientID:     cfg.Get("GOOGLE_CLIENT_ID"),
 		GoogleClientSecret: cfg.Get("GOOGLE_CLIENT_SECRET"),
 		GitHubClientID:     cfg.Get("GITHUB_CLIENT_ID"),
@@ -433,6 +456,9 @@ type Handlers struct {
 	admins           map[string]bool
 	connect          *connector
 	apps             *appLimits
+	agents           *agentLimits
+	// placeNote tells an account's places something about the account.
+	placeNote func(ctx context.Context, teamID uint64, subject, body string)
 	// mailLeft is a team's email about its own services today.
 	mailLeft func(ctx context.Context, teamID uint64, plan Plan) OwnMail
 	// firstWait is how long the answer to a new service waits for its
@@ -442,6 +468,8 @@ type Handlers struct {
 	looks *httpx.Limiter
 	// forms are the create forms already carried out (once.go).
 	forms onceForms
+	// proAsks are what apps of operators asked to give (freepro_app.go).
+	proAsks proAsks
 }
 
 // NewHandlers wires the services.
@@ -482,6 +510,7 @@ func NewHandlers(d Deps) *Handlers {
 		inviteTeam: httpx.NewLimiter(invitesATeam, mailWindow), inviteAddress: httpx.NewLimiter(invitesAnAddress, mailWindow),
 		connect:   newConnector(d),
 		apps:      newAppLimits(d.Now),
+		agents:    newAgentLimits(d.Now),
 		firstWait: firstWait,
 		looks:     httpx.NewLimiter(looksMax, looksPer),
 	}
@@ -531,6 +560,7 @@ func NewHandlers(d Deps) *Handlers {
 	h.Waitlist.services, h.Waitlist.serviceList, h.Waitlist.unwatched = d.Services, d.ServiceList, d.Unwatched
 	h.Waitlist.secret = d.SessionSecret
 	h.Outbox = NewOutbox(d, caps)
+	h.Outbox.Gift = h.sendGift
 	h.Digest = NewDigest(d.Store, d.Mailer, h.Newsletter, caps, d.BaseURL, d.WeeklyAt, d.Digest, d.Now, d.Logger)
 
 	return h
@@ -573,6 +603,7 @@ func (h *Handlers) Register(app *gofr.App) {
 	app.GET("/app", h.Dashboard)
 	h.registerServices(app)
 	h.registerApps(app)
+	h.registerClaim(app)
 
 	for _, sec := range sections {
 		if sec.Path != "/app" {
@@ -590,12 +621,16 @@ func (h *Handlers) Register(app *gofr.App) {
 	app.POST("/app/alerts/bulk", h.AlertBulk)
 	app.POST("/app/alerts/undo", h.UndoRemoval)
 	app.POST("/app/alerts/{id}", h.AlertEdit)
+	app.POST("/app/alerts/{id}/pause", h.AlertPause)
+	app.POST("/app/alerts/{id}/resume", h.AlertPause)
 	app.POST("/app/alerts/{id}/delete", h.asks(h.askAlert(), h.tracked("alert_rule_deleted", h.AlertDelete)))
 	app.POST("/app/channels", h.tracked("alert_channel_added", h.ChannelAdd))
 	app.POST("/app/channels/undo", h.UndoRemoval)
 	app.POST("/app/channels/{id}", h.ChannelEdit)
 	app.POST("/app/channels/{id}/delete", h.asks(h.askChannel(), h.ChannelDelete))
 	app.POST("/app/channels/{id}/test", h.ChannelTest)
+	app.POST("/app/channels/{id}/pause", h.ChannelPause)
+	app.POST("/app/channels/{id}/resume", h.ChannelPause)
 	app.POST("/app/history/{id}/retry", h.AlertRetry)
 	app.POST("/app/keys", h.tracked("api_key_created", h.KeyAdd))
 	app.POST("/app/keys/{id}/revoke", h.asks(h.askKey(), h.KeyRevoke))
@@ -607,6 +642,7 @@ func (h *Handlers) Register(app *gofr.App) {
 	app.POST("/app/team/switch", h.TeamSwitch)
 	app.POST("/app/team/remove", h.asks(h.askMember(), h.TeamRemove))
 	app.POST("/app/team/leave", h.asks(askLeave, h.TeamLeave))
+	app.POST("/app/team/end", h.asks(h.askEnd, h.TeamEnd))
 	app.GET("/app/billing/checkout", h.tracked("checkout_started", h.Checkout))
 	app.POST("/app/billing/portal", h.BillingPortal)
 
@@ -627,6 +663,8 @@ func (h *Handlers) Register(app *gofr.App) {
 	app.GET("/admin/digest", h.AdminDigest)
 	app.GET(freeProPath, h.AdminFreePro)
 	app.POST(freeProPath, h.AdminFreeProPost)
+	app.GET(agentsPath, h.AdminAgents)
+	app.POST(agentsPath, h.AdminAgentsPost)
 	app.GET(offersPath, h.AdminOffers)
 	app.POST(offersPath, h.AdminOffersPost)
 
@@ -660,7 +698,25 @@ func (h *Handlers) Register(app *gofr.App) {
 
 // Session returns the signed-in visitor, or ErrNoSession.
 func (h *Handlers) Session(ctx *gofr.Context) (*Session, error) {
-	return h.Auth.Lookup(ctx, httpx.From(ctx).Cookie(SessionCookie))
+	s, err := h.Auth.Lookup(ctx, httpx.From(ctx).Cookie(SessionCookie))
+	if err == nil {
+		h.here(ctx, s, false)
+	}
+
+	return s, err
+}
+
+// here and did tell the count of what is used; see Deps.Here.
+func (h *Handlers) here(ctx context.Context, s *Session, app bool) {
+	if h.d.Here != nil && s != nil {
+		h.d.Here(ctx, s, app)
+	}
+}
+
+func (h *Handlers) did(ctx context.Context, event string) {
+	if h.d.Did != nil {
+		h.d.Did(ctx, event)
+	}
 }
 
 // Capabilities is what this instance can do. The site and the crons ask the
@@ -861,6 +917,8 @@ func (h *Handlers) signedUp(ctx context.Context, userID uint64, method string) {
 // log. The session cookie was only just set, so the session is looked up by
 // its token.
 func (h *Handlers) signedInAs(ctx *gofr.Context, token, method string) {
+	h.did(ctx, usage.SignedIn)
+
 	if h.d.Track == nil && !h.d.Audit.Enabled() {
 		return
 	}
@@ -1420,55 +1478,65 @@ func (h *Handlers) Signout(ctx *gofr.Context) (any, error) {
 // notices are the messages a redirect can ask the dashboard to show. The
 // query carries a code, never text, so a link cannot put words on the page.
 var notices = map[string]string{
-	"alert_added":       "Alert added.",
-	"alerts_added":      "Alerts added.",
-	"alert_deleted":     "Alert removed.",
-	"channel_added":     "Channel added.",
-	"channel_connected": "Connected. We sent a test there.",
-	"channel_untested":  "Channel added, but the test did not arrive. The list says why. Press “Send test” to try again.",
-	"channel_deleted":   "Channel removed.",
-	"alert_changed":     "Alert changed.",
-	"channel_changed":   "Channel renamed.",
-	"channel_back":      "Channel put back. Alerts go there again.",
-	"alert_resent":      "Sent. Look in your channel.",
-	"alert_daily":       "It will be in your next daily email.",
-	"channel_tested":    "Sent. Look in your channel.",
-	"key_made":          "That key was already made, and it is not shown again. If you did not copy it, revoke it and create another.",
-	"key_revoked":       "API key revoked.",
-	"probe_added":       "Check added. The first result appears within a few minutes.",
-	"probe_deleted":     "Check removed.",
-	"service_added":     "We are watching it. You hear from us when it stops answering, and again when it is back.",
-	"service_known":     "You were watching this one already.",
-	"service_uses":      "Saved. The next alert says what these report at that moment.",
-	"service_saved":     "Saved.",
-	"service_paused":    "Paused. Its checks have stopped.",
-	"service_resumed":   "Resumed. We are checking it now.",
-	"service_removed":   "Service removed.",
-	"app_disconnected":  "Disconnected. That app can no longer see or change your services.",
-	"services_paused":   "Paused. Their checks have stopped.",
-	"services_resumed":  "Resumed. We are checking them now.",
-	"services_removed":  "Services removed.",
-	"services_channels": "Channels set.",
-	"domain_proved":     "Thank you. We found the record.",
-	"invited":           "Added to the team. We emailed them to let them know.",
-	"invited_nomail":    "Added to the team. We did not email them, so please tell them to sign in with that address.",
-	"switched":          "Team switched.",
-	"removed":           "Removed from the team. They keep their own team and anything in it.",
-	"left":              "You left that team. You are now working in your own.",
-	"billing_ok":        "Thank you. Your plan updates as soon as the payment is confirmed.",
-	"billing_cancel":    "Checkout was cancelled. Nothing was charged.",
-	"github_removed":    "GitHub removed. It no longer signs in to this account, and your other browsers were signed out.",
-	"github_added":      "GitHub linked. It now signs in to this account.",
-	"github_taken":      "Not linked: that GitHub account signs in to another account here.",
-	"github_failed":     "GitHub was not linked. Please try again.",
-	"password_set":      "Your password is set. Every other browser was signed out.",
-	"weekly_on":         "The weekly email is on.",
-	"weekly_off":        "The weekly email is off.",
-	"zone_saved":        "Time zone saved.",
-	"link_sent":         "Link sent. Until you open it and confirm, alerts keep going to the old address.",
-	"link_cancelled":    "Cancelled. The link we sent no longer works.",
-	"alert_reset":       "Your email alerts go to your sign-in address again.",
-	"waitlist_joined":   "You’re on the list. We’ll email you when it’s ready.",
+	"alert_added":          "Alert added.",
+	"alerts_added":         "Alerts added.",
+	"alert_deleted":        "Alert removed.",
+	"channel_added":        "Channel added.",
+	"channel_connected":    "Connected. We sent a test there.",
+	"channel_untested":     "Channel added, but the test did not arrive. The list says why. Press “Send test” to try again.",
+	"channel_deleted":      "Channel removed.",
+	"alert_changed":        "Alert changed.",
+	"channel_changed":      "Channel renamed.",
+	"alert_paused":         "Alert paused. Nothing is sent until you resume it.",
+	"alert_resumed":        "Alert resumed.",
+	"channel_paused":       "Channel paused. Nothing is sent there until you resume it.",
+	"channel_resumed":      "Channel resumed. Alerts go there again.",
+	"channel_resumed_down": "Channel resumed. A website of yours is not answering now, which this channel is not told of again: see My services.",
+	"claimed":              "This account is yours now. The agent stays connected: see My services.",
+	"claimed_alone":        "This account is yours now. The agent is no longer connected.",
+	"claimed_2":            "That account is yours now, beside the one you use. The agent stays connected to it. Switch here to see it.",
+	"claimed_alone_2":      "That account is yours now, beside the one you use. The agent is no longer connected. Switch here to see it.",
+	"team_ended":           "Removed. This is your account now.",
+	"channel_back":         "Channel put back. Alerts go there again.",
+	"alert_resent":         "Sent. Look in your channel.",
+	"alert_daily":          "It will be in your next daily email.",
+	"channel_tested":       "Sent. Look in your channel.",
+	"key_made":             "That key was already made, and it is not shown again. If you did not copy it, revoke it and create another.",
+	"key_revoked":          "API key revoked.",
+	"probe_added":          "Check added. The first result appears within a few minutes.",
+	"probe_deleted":        "Check removed.",
+	"service_added":        "We are watching it. You hear from us when it stops answering, and again when it is back.",
+	"service_known":        "You were watching this one already.",
+	"service_uses":         "Saved. The next alert says what these report at that moment.",
+	"service_saved":        "Saved.",
+	"service_paused":       "Paused. Its checks have stopped.",
+	"service_resumed":      "Resumed. We are checking it now.",
+	"service_removed":      "Service removed.",
+	"app_disconnected":     "Disconnected. That app can no longer see or change anything here. What it set up is still there: see Alerts and Channels.",
+	"services_paused":      "Paused. Their checks have stopped.",
+	"services_resumed":     "Resumed. We are checking them now.",
+	"services_removed":     "Services removed.",
+	"services_channels":    "Channels set.",
+	"domain_proved":        "Thank you. We found the record.",
+	"invited":              "Added to the team. We emailed them to let them know.",
+	"invited_nomail":       "Added to the team. We did not email them, so please tell them to sign in with that address.",
+	"switched":             "Team switched.",
+	"removed":              "Removed from the team. They keep their own team and anything in it.",
+	"left":                 "You left that team. You are now working in your own.",
+	"billing_ok":           "Thank you. Your plan updates as soon as the payment is confirmed.",
+	"billing_cancel":       "Checkout was cancelled. Nothing was charged.",
+	"github_removed":       "GitHub removed. It no longer signs in to this account, and your other browsers were signed out.",
+	"github_added":         "GitHub linked. It now signs in to this account.",
+	"github_taken":         "Not linked: that GitHub account signs in to another account here.",
+	"github_failed":        "GitHub was not linked. Please try again.",
+	"password_set":         "Your password is set. Every other browser was signed out.",
+	"weekly_on":            "The weekly email is on.",
+	"weekly_off":           "The weekly email is off.",
+	"zone_saved":           "Time zone saved.",
+	"link_sent":            "Link sent. Until you open it and confirm, alerts keep going to the old address.",
+	"link_cancelled":       "Cancelled. The link we sent no longer works.",
+	"alert_reset":          "Your email alerts go to your sign-in address again.",
+	"waitlist_joined":      "You’re on the list. We’ll email you when it’s ready.",
 }
 
 type alertView struct {
@@ -1484,10 +1552,17 @@ type alertView struct {
 	// left.
 	To      string
 	Nowhere bool
+	// NoMajor is ServiceRef's, and Never marks an alert for major outages only
+	// about such a service: it is never sent.
+	NoMajor, Never bool
+	// AllOut is ServiceRef's, and Rare marks an alert for major outages only
+	// about such a service.
+	AllOut, Rare bool
 	// Status is the service's official status now; nil when not read.
 	Status *status.Status
-	// Quiet marks an alert the plan keeps but does not send.
-	Quiet bool
+	// Quiet marks an alert the plan keeps but does not send, Paused one that
+	// somebody stopped.
+	Quiet, Paused bool
 	// Terms is what the search looks in.
 	Terms string
 }
@@ -1527,6 +1602,7 @@ type channelView struct {
 	Pill      string
 	LastError string
 	Left      bool // to someone who left the team: nothing is sent
+	Paused    bool
 }
 
 // leftTeam is why an alert is not sent to a former member's address.
@@ -1547,6 +1623,13 @@ func lastDelivery(s *Session, c store.AlertChannel) channelView {
 		return v
 	}
 
+	if !c.Enabled {
+		v.Paused, v.LastAt, v.LastError = true, "", ""
+		v.Last = "Paused"
+
+		return v
+	}
+
 	switch c.LastStatus {
 	case "":
 		v.Last, v.LastAt = "Nothing sent yet", ""
@@ -1556,6 +1639,15 @@ func lastDelivery(s *Session, c store.AlertChannel) channelView {
 		v.Last, v.Pill = "Failed", "pill-major"
 	case store.DeliveryCapped:
 		v.Last, v.Pill, v.LastError = "Not sent", "pill-degraded", "The day’s email limit was reached."
+		if c.LastError == store.CappedKept {
+			v.LastError = keptEmails
+		}
+
+		if c.LastError == store.CappedPaid {
+			v.LastError = paidEmails + " " + otherWays
+		}
+	case store.DeliveryPaused:
+		v.Last, v.Pill = "Not sent", "pill-degraded"
 	case store.DeliveryLeft:
 		// They are back in the team: the next alert goes out.
 		v.Last, v.Pill = "Not sent", "pill-degraded"
@@ -1768,6 +1860,11 @@ func (h *Handlers) dashboard(ctx *gofr.Context, s *Session, extra map[string]any
 		troubled, unread := 0, 0
 
 		for _, r := range rules {
+			// One that is paused is in the list, and in no count.
+			if !r.Enabled {
+				continue
+			}
+
 			if sent[r.ServiceID] && !covered[r.ServiceID] {
 				if st, ok := h.shownNow(r.ServiceID); !ok || st == status.NoData {
 					unread++
@@ -1799,7 +1896,7 @@ func (h *Handlers) dashboard(ctx *gofr.Context, s *Session, extra map[string]any
 		data["Watched"], data["Troubled"], data["Quiet"], data["QuietDrift"] = len(sent), troubled, len(quiet)-drift, drift
 		// A service with no status is in no count of problems.
 		data["Read"], data["Unread"] = len(sent)-unread, unread
-		data["Now"] = watchNow(alerts)
+		data["Now"] = watchNow(slices.DeleteFunc(slices.Clone(alerts), func(a alertView) bool { return a.Paused }))
 
 		// The Free plan's limit, as the picker and the overview show it.
 		if lim.MaxAlertServices != Unlimited {
@@ -1880,6 +1977,9 @@ func (h *Handlers) dashboard(ctx *gofr.Context, s *Session, extra map[string]any
 		data["Delivery"] = delivery
 
 		h.alertPanels(ctx, s, sec.Key, data, extra, alerts, rules, chans, note)
+
+		data["NoMajor"] = pickedNames(alerts, func(a alertView) bool { return a.NoMajor })
+		data["AllOut"] = pickedNames(alerts, func(a alertView) bool { return a.AllOut })
 
 		list := listAlerts(alerts, alertQueryOf(httpx.From(ctx).Query), sec.Key == "overview")
 		data["List"] = list
@@ -1998,10 +2098,21 @@ func (h *Handlers) dashboard(ctx *gofr.Context, s *Session, extra map[string]any
 		data["Teams"] = teams
 	}
 
+	// An account that an agent opened can be undone after a person took it over.
+	canEnd := false
+
+	if s.Owner() && sec.Key == "settings" {
+		ms, err := h.d.Store.Memberships(ctx, s.UserID)
+		note(err)
+
+		_, canEnd = taken(s, ms)
+		data["CanEnd"] = canEnd
+	}
+
 	// Free and Pro have one seat: no Team tab and no talk of a team, unless
 	// the visitor already shares a team (one bought on Team, or members kept
-	// after a downgrade).
-	showTeam := lim.Seats != 1 || len(teams) > 1 || len(rows) > 1
+	// after a downgrade), or can remove the account.
+	showTeam := lim.Seats != 1 || len(teams) > 1 || len(rows) > 1 || canEnd
 	data["ShowTeam"] = showTeam
 
 	if !showTeam && data["Tab"] == "team" {
@@ -2145,6 +2256,8 @@ func (h *Handlers) billingData(ctx *gofr.Context, s *Session, data map[string]an
 	data["CancelWords"] = CancelWords
 
 	data["Cards"] = cards
+	// The prices open on the monthly one, unless the link names the year.
+	data["Yearly"] = httpx.From(ctx).Query.Get("period") == "year"
 	data["Pro"] = s.Plan != Free
 	data["BillingOn"] = h.Billing.Configured()
 	data["Trial"] = Trial()
@@ -2460,10 +2573,19 @@ func (h *Handlers) tellOngoing(ctx context.Context, s *Session, rules []store.Al
 
 // firstChannel adds email to the visitor's alert address when the team has no
 // channel, and reports whether it did. A first alert with nowhere to go
-// would be silent, and email is in every plan.
+// would be silent, and email is in every plan. A channel that is paused is
+// one: somebody chose that.
 func (h *Handlers) firstChannel(ctx context.Context, s *Session) (bool, error) {
+	// An account an agent opened has no address of anybody's, and never
+	// sends email.
+	if s.Unclaimed {
+		return false, nil
+	}
+
+	defer h.addingPlace(s.TeamID)()
+
 	chans, err := h.d.Alerts.Channels(ctx, s.TeamID)
-	if err != nil || len(reached(chans)) > 0 {
+	if err != nil || slices.ContainsFunc(chans, func(c store.AlertChannel) bool { return !c.Left }) {
 		return false, err
 	}
 
@@ -3177,6 +3299,16 @@ func (h *Handlers) Checkout(ctx *gofr.Context) (any, error) {
 	quote := h.Offers.Quote(ctx, code)
 	if test {
 		quote = h.Offers.TestQuote(ctx, code)
+	}
+
+	// Noted before anything is sold, so that the account is not removed while
+	// a payment for it may come in.
+	if there, err := h.d.Store.NoteCheckout(ctx, s.TeamID, h.d.Now()); err != nil || !there {
+		if err != nil {
+			h.d.Logger.Errorf("account: noting a checkout: %v", err)
+		}
+
+		return h.dashboard(ctx, s, nil, httpx.Error{Code: http.StatusBadGateway, Message: "The payment page did not open. Please try again."})
 	}
 
 	to, err := h.Billing.Order(ctx, s, Order{

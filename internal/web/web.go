@@ -35,6 +35,7 @@ import (
 	"github.com/opensi-health/opensi-health/internal/indexnow"
 	"github.com/opensi-health/opensi-health/internal/sched"
 	"github.com/opensi-health/opensi-health/internal/sites"
+	"github.com/opensi-health/opensi-health/internal/status"
 	"github.com/opensi-health/opensi-health/internal/store"
 	"github.com/opensi-health/opensi-health/internal/vendor"
 	"github.com/opensi-health/opensi-health/internal/vitals"
@@ -51,7 +52,7 @@ type Plan struct {
 	Suffix string // " /mo"
 	// A paid plan sold a year at a time also has a yearly price, the button
 	// that buys it, and what it saves ("Save 27%"). The pricing page opens
-	// on the yearly price.
+	// on the monthly price.
 	YearPrice  string // "$79"
 	YearSuffix string // " /yr"
 	YearHref   string
@@ -237,6 +238,9 @@ type Deps struct {
 	// PrivateChecks is how many checks a minute the teams' own services ask
 	// for. Nil: My services is off.
 	PrivateChecks func() float64
+	// AgentSignup: an agent can open an account by itself at /mcp
+	// (AGENT_SIGNUP).
+	AgentSignup bool
 	// Analytics: empty PostHogKey means no analytics script and no events.
 	// PostHogHost is where events go, PostHogAssets where the browser library
 	// is loaded from; New reduces both to plain addresses (browserAnalytics).
@@ -250,6 +254,11 @@ type Deps struct {
 	// Interest counts page opens and searches, a number per service per day.
 	// The home board is ranked by it. Nil: nothing is counted.
 	Interest *engine.Interest
+	// Usage reads /admin/usage, for so many days; nil: there is no such page.
+	// Did is told what a visitor did that the address does not show (package
+	// usage).
+	Usage func(ctx context.Context, days int) (store.Usage, error)
+	Did   func(ctx context.Context, event string)
 	// Visitor is what the privacy page states about cookies and retention,
 	// filled by the program from the constants that enforce it.
 	Visitor VisitorFacts
@@ -259,6 +268,8 @@ type Deps struct {
 	// is SITES_PRIVATE: teams can watch addresses of their own.
 	Sites                     *sites.Service
 	SitesPublic, SitesPrivate bool
+	// Appointments: the page at /human is on (HUMAN_APPOINTMENTS).
+	Appointments bool
 	// Root ends when the program does. Work that goes on after an answer
 	// runs under it.
 	Root context.Context //nolint:containedctx // handed over once, at the start
@@ -284,6 +295,8 @@ type Web struct {
 	cache   map[string]cached
 	making  map[string]chan struct{} // pages being made now, closed when done
 	sweptAt time.Time
+
+	pictures pictures
 
 	reportLimit  *httpx.Limiter
 	suggestLimit *httpx.Limiter
@@ -466,6 +479,8 @@ type Page struct {
 	Desc      string
 	Canonical string
 	OG        string // share image URL
+	OGAlt     string // the share image in words
+	ShareDesc string // the line under the title where a link is shared; "" is Desc
 	Nav       string // which nav item is current
 	OwnSearch bool   // the page has its own search field, so the header shows none
 	NoIndex   bool
@@ -497,6 +512,7 @@ type Page struct {
 	AhrefsKey                              string // the Ahrefs Web Analytics site key; empty for no script
 	GoogleTagID                            string // the Google Analytics 4 tag ID; empty for no script
 	MyServices                             bool   // teams can add their own services here (SITES_PRIVATE)
+	AgentSignup                            bool   // an agent can open an account by itself (AGENT_SIGNUP)
 	Consent                                bool   // an analytics library that can set a cookie is on: show the cookie choice
 	MakerName, ContactEmail                string // who makes this instance and where to write; both or neither
 	Selling                                bool   // the paid plans are sold: the refund policy is linked
@@ -519,6 +535,9 @@ type Page struct {
 	// of them exists.
 	Track, Sites bool
 
+	// Appointments: people can follow a doctor here (/human).
+	Appointments bool
+
 	// Outage3D loads the 3D view's script and styles, City the picture and the
 	// chooser of the home page.
 	Outage3D, City bool
@@ -530,12 +549,20 @@ type Page struct {
 	// AuthCity is the city of the home page beside a sign-in form.
 	AuthCity *authCity
 
+	// Plain is set on a page about one of the big services that are outside
+	// the subject of the site: nothing on it calls that a Super Intelligence
+	// service (plain.go).
+	Plain bool
+
 	// Service is the slug of the one service a page is about, or "". The
 	// header's "Get alerts" carries it to the waitlist.
 	Service string
 
 	owned    func(serviceID uint32) (domain string, confirmed time.Time)
 	sponsors func(admin bool) SponsorSpot
+
+	// HasUsage: there is a page of what people use.
+	HasUsage bool
 
 	described bool // the WebPage structured data has been added
 	caps      Capabilities
@@ -557,6 +584,27 @@ func (p *Page) NoAccount() bool { return p.Can("alerts") && storesSecrets(p.caps
 // OwnApp reports whether a visitor can have their own website watched from
 // this page: the switch is on (SITES_PRIVATE) and there is a way to sign in.
 func (p *Page) OwnApp() bool { return p.MyServices && p.Can("signin") }
+
+// AgentRules are the limits of accounts that agents open, as the pages state
+// them.
+type AgentRules struct {
+	Hour, Day, Range, All, Places, Services, Changes, ChangesDay, Kept, NewPlaces int
+	IdleDays, KeptDays, NoticeDays, ClaimMinutes                                  int
+	ClaimCookie                                                                   string
+}
+
+// Agents are those limits, taken from the code that enforces them.
+func (*Page) Agents() AgentRules {
+	days := func(d time.Duration) int { return int(d / (24 * time.Hour)) }
+	k := account.Kept()
+
+	return AgentRules{
+		Hour: account.SignupsPerHour, Day: account.SignupsPerDay, Range: account.SignupsPerRange, All: account.SignupsInAll,
+		Places: account.UnclaimedPlaces, Services: account.LimitsFor(account.Free).MaxAlertServices, Changes: account.UnclaimedChanges, ChangesDay: account.UnclaimedChangesDay, Kept: account.MaxUnclaimed, NewPlaces: account.PlacesPerHour,
+		IdleDays: days(account.UnclaimedIdle), KeptDays: days(account.UnclaimedKept), NoticeDays: days(account.UnclaimedNotice),
+		ClaimCookie: k.ClaimCookie, ClaimMinutes: int(k.ClaimTTL / time.Minute),
+	}
+}
 
 // AlertChannels names the places an alert can be sent to from here: a chat or
 // webhook address is kept only where it can be stored encrypted.
@@ -583,6 +631,8 @@ func (p *Page) DriftReady() bool { return p.S != nil && driftReady(p.S) }
 // are coming soon it is their waitlist, with this page's service.
 func (p *Page) AlertsHref() string {
 	switch {
+	case p.Appointments && p.Canonical == p.Base+appointmentsPath:
+		return "#alerts" // its own: whoever looks for a doctor is not after an API
 	case p.Can("alerts") && p.Service != "":
 		return "/alerts?service=" + p.Service
 	case p.Can("alerts"):
@@ -593,6 +643,9 @@ func (p *Page) AlertsHref() string {
 
 	return "/waitlist?feature=alerts"
 }
+
+// appointmentsPath is the page of internal/human. Nothing links to it.
+const appointmentsPath = "/human"
 
 // weeklyPath is the page that takes an address for the weekly email.
 const weeklyPath = "/weekly"
@@ -667,17 +720,24 @@ type Crumb struct {
 func (w *Web) page(title, desc, canonical string) *Page {
 	p := &Page{
 		Title: title, Desc: desc, Canonical: w.BaseURL + canonical, Base: w.BaseURL,
-		S: w.Engine.Snapshot().Public(), Now: w.Now().UTC(), OG: w.BaseURL + "/og/site.png",
+		S: w.Engine.Snapshot().Public(), Now: w.Now().UTC(),
 		Ads: w.AdsProvider != "", AdsProvider: w.AdsProvider, AdsID: w.AdsID,
 		LaunchURL:   launchLink(w.LaunchURL),
 		AhrefsKey:   w.ahrefsKey(),
 		GoogleTagID: w.googleTagID(),
 		Consent:     w.setsCookies(),
-		caps:        w.Caps, Issues: w.Issues != nil, MyServices: w.PrivateChecks != nil,
-		owned: w.Owned, sponsors: w.Sponsors,
+		caps:        w.Caps, Issues: w.Issues != nil, MyServices: w.PrivateChecks != nil, AgentSignup: w.AgentSignup,
+		owned: w.Owned, sponsors: w.Sponsors, HasUsage: w.Usage != nil,
 		PostHogKey: w.PostHogKey, PostHogHost: w.PostHogHost, PostHogAssets: w.PostHogAssets, PostHogUI: w.postHogUI,
-		Track: w.SitesOn(), Sites: w.SitesOn(),
+		Track: w.SitesOn(), Sites: w.SitesOn(), Appointments: w.Appointments,
 	}
+
+	worst := status.Operational
+	if v := p.S.Totals.Worst; v != nil {
+		worst = v.Status
+	}
+
+	p.share("site", "OpenSI Health: "+heroHeadline+".", worst)
 
 	p.MakerName, p.ContactEmail = maker(w.MakerName, w.ContactEmail)
 
@@ -751,6 +811,7 @@ func (p *Page) crumbs(c ...Crumb) *Page {
 func (p *Page) describe() {
 	// Every page passes here once before it is rendered: the description is
 	// made to fit a search result, whatever built it.
+	p.plain()
 	p.Desc = clipDesc(p.Desc)
 
 	if p.Desc == "" || p.NoIndex || p.described {
@@ -778,7 +839,7 @@ func (w *Web) authCity(p *Page) *authCity {
 		return nil
 	}
 
-	c := &authCity{City: w.cityOf(p.S, p.Now), Signs: w.signsURL()}
+	c := &authCity{City: w.cityOf(p.S.AI(), p.Now), Signs: w.signsURL()}
 	if len(c.City) == 0 {
 		return nil
 	}
@@ -1003,6 +1064,7 @@ func (w *Web) fail(ctx *gofr.Context, err error) (any, error) {
 	// Path is the page the alerts form of a 404 says it was on.
 	p.D = map[string]any{"Code": code, "Message": msg, "Path": path}
 
+	p.OwnSearch = true // a page that is not here has the search in its middle
 	body, rerr := w.html("error", p)
 	if rerr != nil {
 		return nil, err
@@ -1040,6 +1102,10 @@ func (w *Web) notFound(ctx *gofr.Context) (any, error) {
 
 	return w.fail(ctx, httpx.NotFound("Look for a service, or go to the live status."))
 }
+
+// NotHere is what a page answers a visitor for whom there is no such page: the
+// same as an address where there is nothing.
+func (w *Web) NotHere(ctx *gofr.Context) (any, error) { return w.notFound(ctx) }
 
 // RegisterNotFound adds the catch-all. The router serves the first route that
 // matches, so this is called after every other route of the program is added.
@@ -1108,6 +1174,8 @@ func (w *Web) Page(ctx *gofr.Context, name string, data map[string]any) (any, er
 		if p.indexed = data["Address"] == ""; !p.indexed {
 			p.PostHogKey, p.AhrefsKey, p.GoogleTagID, p.Consent = "", "", "", false
 		}
+	case name == "app_human":
+		noStats(p)
 	case name == "app_sponsor":
 		// A public page. Once the form was sent it holds an address.
 		if p.indexed = data["Error"] == nil && data["Test"] != true; !p.indexed {
@@ -1120,6 +1188,11 @@ func (w *Web) Page(ctx *gofr.Context, name string, data map[string]any) (any, er
 		noStats(p)
 
 		data["Contact"] = p.ContactEmail
+	case name == "app_claim":
+		// Whoever has its link can take the account over, so no script that
+		// counts a visit runs here.
+		p.Auth = true
+		p.PostHogKey, p.AhrefsKey, p.GoogleTagID, p.Consent = "", "", "", false
 	case name == "app_consent" || name == "app_connected":
 		// Connecting an app stands on its own too, and one of its pages
 		// holds a code for the app: no script that counts a visit runs here.
@@ -1135,13 +1208,18 @@ func (w *Web) Page(ctx *gofr.Context, name string, data map[string]any) (any, er
 		p.Section = adminSections[name]
 
 		// Other people's words and addresses are on them.
-		if name == "app_owners_admin" || name == "app_waitlist_admin" || name == "app_free_pro" || name == "app_offers" || name == "app_sponsors" || name == "app_write" {
+		if name == "app_owners_admin" || name == "app_waitlist_admin" || name == "app_free_pro" || name == "app_offers" || name == "app_sponsors" || name == "app_write" || name == "app_agents_admin" {
 			noStats(p)
 		}
 	case p.Viewer.SignedIn:
 		p.Section, _ = data["Section"].(string)
 		if p.Section == "" {
 			p.Section = "none"
+
+			// An answer to something sent from a page of /admin.
+			if at := httpx.From(ctx).Path; p.Viewer.Admin && (at == "/admin" || strings.HasPrefix(at, "/admin/")) {
+				p.Section = "admin-none"
+			}
 		}
 	default:
 		p.Auth = true
@@ -1302,6 +1380,7 @@ func (w *Web) Register(app *gofr.App) {
 	app.GET("/admin", w.admin)
 	app.GET("/admin/spend", w.admin)
 	app.GET("/admin/config", w.admin)
+	app.GET("/admin/usage", w.adminUsage)
 	app.POST("/admin/reload", w.adminReload)
 	app.POST("/admin/cause/{incident}/hide", w.adminHideCause)
 
@@ -1327,20 +1406,28 @@ func PageName(template string) string { return pageNames[template] }
 // pageDescs is the meta description of an account page. The pages are not
 // indexed, but a shared link and a browser's history still show it.
 var pageDescs = map[string]string{
-	"app_signin":      "Sign in to OpenSI Health to choose the Super Intelligence services you get alerts for.",
+	"app_signin":      "Sign in to OpenSI Health to choose the services you get alerts for.",
 	"app_signin_sent": "We emailed you a sign-in link for OpenSI Health.",
 	"app_alert_email": "Confirm the address that OpenSI Health alerts go to.",
 	"app_password":    "Choose the password of your OpenSI Health account.",
 	"app_passkeys":    "The passkeys that sign in to your OpenSI Health account.",
 	"app_github":      "GitHub as a way to sign in to your OpenSI Health account.",
+	"app_claim":       "Take over an OpenSI Health account that an agent opened for you.",
 	"app_consent":     "Let an app watch your own projects in your OpenSI Health account.",
 	"app_connected":   "An app and your OpenSI Health account.",
+	"app_human":       "Find appointment times at Superhealth Koramangala and get an email when a matching slot opens.",
 	"app_watch":       "Type the address of your website or API. We check it and email you when it stops answering. Free, and only you see it.",
 	"app_connect":     "Get told in Slack, Discord or a webhook when a Super Intelligence service has trouble. No account needed.",
-	"app_sponsor":     "One company at a time gets a lit sign with its logo in the 3D city on the home page of OpenSI Health. What it costs, the rules, and how to ask.",
+	"app_sponsor":     "Get a lit sign with your logo in the 3D city on the home page of OpenSI Health. There are three places. What it costs, the rules, and how to ask.",
 	"app_owner":       "For the people who run a service listed on OpenSI Health: confirm its page and send corrections.",
 	"app_newsletter":  "Confirm or stop the OpenSI Health weekly email.",
 	"app_dashboard":   "Your OpenSI Health alerts, channels, API keys, checks of your own calls and plan.",
+}
+
+// AdminSide says whether a page of the sidebar shell shows the admin's menu
+// and not the user's own: the page is one of /admin, and an admin asked.
+func (p *Page) AdminSide() bool {
+	return p.Viewer.Admin && (p.Section == "admin" || strings.HasPrefix(p.Section, "admin-"))
 }
 
 // adminSections is the sidebar item of each account page that is an
@@ -1354,6 +1441,7 @@ var adminSections = map[string]string{
 	"app_offers":         "admin-offers",
 	"app_sponsors":       "admin-sponsors",
 	"app_write":          "admin-write",
+	"app_agents_admin":   "admin-agents",
 }
 
 var pageNames = map[string]string{
@@ -1363,6 +1451,7 @@ var pageNames = map[string]string{
 	"app_password":    "Your password",
 	"app_passkeys":    "Your passkeys",
 	"app_github":      "GitHub sign-in",
+	"app_claim":       "Take over an account",
 	"app_consent":     "Connect an app",
 	"app_connected":   "Connect an app",
 	"app_connect":     "Set up alerts",

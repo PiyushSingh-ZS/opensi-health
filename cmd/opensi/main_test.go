@@ -433,7 +433,7 @@ func TestTheSiteOverHTTP(t *testing.T) {
 			{"/is-chatgpt-down", 200, "text/html", "Is ChatGPT down right now?"},
 			{"/status/chatgpt", 200, "text/html", "OpenAI status"},
 			{"/is-" + dashed + "-down", 200, "text/html", "down right now?"},
-			{"/tools", 200, "text/html", "Every Super Intelligence service"},
+			{"/tools", 200, "text/html", "Every service we track"},
 			{"/tools/gateway", 200, "text/html", "Gateways"},
 			{"/incidents", 200, "text/html", "Incidents we recorded"},
 			{"/incidents/" + strconv.FormatUint(incID, 10), 200, "text/html", "Timeline"},
@@ -859,8 +859,8 @@ func TestTheSiteOverHTTP(t *testing.T) {
 
 	// The catch-all sits in front of the routes GoFr adds for itself at
 	// start-up, so both halves are checked through the real router: a page
-	// that does not exist is the site's 404, and GoFr's own paths, the API
-	// and other methods answer as they did without it.
+	// that does not exist is the site's 404, while GoFr's own paths and
+	// the API keep their own responses.
 	t.Run("a path that is not a route gets the 404 page", func(t *testing.T) {
 		for _, path := range []string{"/no-such-page", "/no/such/page", "/app/no-such-page", "/status/no-such-provider/x/y", "/tools/llm-api/x", "/favicon.icon", "/no-such-page/"} {
 			r := e.get(t, path)
@@ -882,13 +882,24 @@ func TestTheSiteOverHTTP(t *testing.T) {
 			}
 		}
 
-		if r := e.do(t, "POST", "/no-such-page", nil, nil); r.code != 404 || strings.TrimSpace(r.body) != bare {
-			t.Errorf("POST /no-such-page: %d %s", r.code, r.body)
+		// The site's catch-all registers GET for this path. GoFr distinguishes
+		// a method mismatch from a path outside the catch-all.
+		const wrongMethod = `{"error":{"message":"method not allowed"}}`
+		post := e.do(t, "POST", "/no-such-page", nil, nil)
+		if post.code != http.StatusMethodNotAllowed || strings.TrimSpace(post.body) != wrongMethod {
+			t.Errorf("POST /no-such-page: %d %s", post.code, post.body)
+		}
+		if allow := post.header.Get("Allow"); allow != "GET, HEAD, OPTIONS" {
+			t.Errorf("POST /no-such-page: Allow %q, want GET, HEAD, OPTIONS", allow)
+		}
+
+		if r := e.do(t, "POST", "/.well-known/no-such", nil, nil); r.code != http.StatusNotFound || strings.TrimSpace(r.body) != bare {
+			t.Errorf("POST /.well-known/no-such: %d %s", r.code, r.body)
 		}
 
 		for path, want := range map[string]string{
 			"/.well-known/alive": `"status":"UP"`, "/.well-known/health": `"status"`, "/": "services we watch",
-			"/tools": "Every Super Intelligence service", "/static/charts.js": "data-chart",
+			"/tools": "Every service we track", "/static/charts.js": "data-chart",
 		} {
 			if r := e.get(t, path); r.code != 200 || !strings.Contains(untied(r.body), want) {
 				t.Errorf("%s: %d %.80s, want 200 with %s", path, r.code, r.body, want)

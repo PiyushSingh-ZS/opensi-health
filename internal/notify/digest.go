@@ -77,18 +77,76 @@ func (d *Dispatcher) EmailsLeft(ctx context.Context, list bool) int {
 	left := limit - min(PaidReserve, limit/4) - b.used
 
 	if list {
-		left = min(left, limit/2-b.weekly, limit/4-b.written)
+		left = min(left, limit/2-b.weekly-b.appointments, limit/4-b.written)
 	}
 
 	return max(left, 0)
 }
 
-// takeEmail spends one of the day's emails on an alert, and reports false
-// when none is left.
-func (d *Dispatcher) takeEmail(ctx context.Context, use mailUse) bool {
-	_, ok := d.spend(ctx, use)
+// takeEmail spends one of the day's emails on an alert to a team, and reports
+// false when none is left for it.
+func (d *Dispatcher) takeEmail(ctx context.Context, teamID uint64, use mailUse) bool {
+	_, ok := d.spendFor(ctx, teamID, use)
 
 	return ok
+}
+
+// spendFor is spend for an alert to a team. The last emails of the day are
+// for teams that pay, and one whose Pro was given for free doesn't. Which it
+// is gets read only once no others are left.
+func (d *Dispatcher) spendFor(ctx context.Context, teamID uint64, use mailUse) (func(), bool) {
+	if use != forPaid {
+		return d.spend(ctx, use)
+	}
+
+	if back, ok := d.spend(ctx, forGiven); ok {
+		return back, true
+	}
+
+	if d.proIsFree(ctx, teamID) {
+		return d.spend(ctx, forFree)
+	}
+
+	return d.spend(ctx, forPaid)
+}
+
+// proIsFree reports whether a team has Pro without paying for it. When that
+// can't be read it pays: an alert is worth more than the rule.
+func (d *Dispatcher) proIsFree(ctx context.Context, teamID uint64) bool {
+	ctx, cancel := context.WithTimeout(ctx, callLimit)
+	defer cancel()
+
+	free, err := d.repo.ProIsFree(ctx, teamID, account.PayingStatuses())
+	if err != nil {
+		d.o.Logger.Errorf("notify: reading whether team %d pays: %v", teamID, err)
+	}
+
+	return free && err == nil
+}
+
+// capWhy is why an email alert of a use found none: the day's are used up,
+// or those left are kept for incidents that open or end, or for teams that
+// pay.
+func (d *Dispatcher) capWhy(ctx context.Context, use mailUse) string {
+	switch {
+	case d.emailsOut(ctx, forPaid):
+		return capReached
+	case use == forPaid:
+		return store.CappedPaid
+	}
+
+	return store.CappedKept
+}
+
+// alertsOut reports whether the day has no email left for an alert to a team
+// on a plan.
+func (d *Dispatcher) alertsOut(ctx context.Context, teamID uint64, plan account.Plan) bool {
+	back, ok := d.spendFor(ctx, teamID, useOf(plan))
+	if ok {
+		back()
+	}
+
+	return !ok
 }
 
 // emailsOut reports whether none of the day's emails is left.
@@ -113,7 +171,32 @@ const (
 	forNotice
 	forWritten
 	forCode
+	forWorse  // an update to a level worse than the channel last heard
+	forMilder // an update to a milder one
+	forAppointment
+	forGiven // an opening or an end, to a team that may have Pro for free
 )
+
+// leaves is how many of the day's last emails each use leaves to the others,
+// and the most that may be of a cap: one part in so many. Openings and ends
+// may use them all; updates stop earlier, an easing before a worsening.
+var leaves = [...]struct{ emails, part int }{
+	forPaid:    {0, 1},
+	forFree:    {PaidReserve, 4},
+	forTest:    {PaidReserve, 4},
+	forWeekly:  {PaidReserve, 4},
+	forLetter:  {PaidReserve, 4},
+	forNotice:  {PaidReserve, 4},
+	forWritten: {PaidReserve, 4},
+	forCode:    {PaidReserve, 4},
+	forWorse:   {20, 2},
+	forMilder:  {35, 2},
+	// Alerts about outages are what the site is for: appointments leave them
+	// the last emails of the day, and have a quarter of it, out of the weekly email's
+	// half (see room).
+	forAppointment: {PaidReserve, 4},
+	forGiven:       {PaidReserve, 4},
+}
 
 // useOf is the use of an alert to a team on a plan.
 func useOf(p account.Plan) mailUse {
@@ -127,16 +210,18 @@ func useOf(p account.Plan) mailUse {
 // room reports whether a day's cap leaves an email for a use. The last ones
 // are for the alerts of paying teams, and tests share a few of all teams.
 func (b *emailBudget) room(use mailUse, limit int) bool {
+	left := limit - min(leaves[use].emails, limit/leaves[use].part)
+
 	switch {
-	case (use == forWeekly || use == forWritten) && b.weekly >= limit/2, use == forWritten && b.written >= limit/4, use == forTest && b.tests >= DayTests, use == forNotice && b.notices >= DayNotices:
+	case (use == forWeekly || use == forWritten || use == forAppointment) && b.weekly+b.appointments >= limit/2, use == forWritten && b.written >= limit/4, use == forTest && b.tests >= DayTests, use == forNotice && b.notices >= DayNotices:
 		return false
-	case use == forCode && b.used >= (limit-min(PaidReserve, limit/4))/2:
+	case use == forAppointment && b.appointments >= limit/4:
 		return false
-	case use == forPaid:
-		return b.used < limit
+	case use == forCode:
+		return b.used < left/2
 	}
 
-	return b.used < limit-min(PaidReserve, limit/4)
+	return b.used < left
 }
 
 // TakeSignIn spends one of the site's emails of the day on a sign-in. The
@@ -225,7 +310,12 @@ func (d *Dispatcher) today(ctx context.Context) {
 		d.o.Logger.Errorf("notify: counting today's emails to a waitlist: %v", err)
 	}
 
-	d.budget.emailDay = emailDay{day: day, used: used, weekly: sent, written: written}
+	appointments, err := d.repo.HumanEmailsSince(ctx, midnight)
+	if err != nil {
+		d.o.Logger.Errorf("notify: counting today's appointment emails: %v", err)
+	}
+
+	d.budget.emailDay = emailDay{day: day, used: used, weekly: sent, written: written, appointments: appointments}
 }
 
 // dayCap is how many alert emails the day has, where there is a cap. The
@@ -259,7 +349,7 @@ func (d *Dispatcher) spend(ctx context.Context, use mailUse) (func(), bool) {
 		if use < forTest && !b.logged {
 			b.logged = true
 			d.o.Logger.Errorf("notify: the daily cap of %d emails is reached for %s; they stop until 00:00 UTC, "+
-				"Slack, Discord, Google Chat and webhook alerts still go out", limit, map[mailUse]string{forPaid: "every alert", forFree: "alerts on Free and the weekly email"}[use])
+				"Slack, Discord, Google Chat and webhook alerts still go out", limit, map[mailUse]string{forPaid: "every alert", forFree: "alerts on Free, on a Pro given for free and the weekly email"}[use])
 		}
 
 		return nil, false
@@ -268,6 +358,8 @@ func (d *Dispatcher) spend(ctx context.Context, use mailUse) (func(), bool) {
 	b.used++
 
 	switch use {
+	case forAppointment:
+		b.appointments++
 	case forWeekly:
 		b.weekly++
 	case forWritten:
@@ -291,6 +383,8 @@ func (d *Dispatcher) spend(ctx context.Context, use mailUse) (func(), bool) {
 		b.used--
 
 		switch use {
+		case forAppointment:
+			b.appointments--
 		case forWeekly:
 			b.weekly--
 		case forWritten:
@@ -326,7 +420,11 @@ func (d *Dispatcher) SendDigests(ctx context.Context) (int, error) {
 
 	sent := 0
 
-	for start := 0; start < len(items); {
+	// A process told to stop, which cancels ctx, starts nobody's digest, and
+	// finishes the one it has started.
+	one := context.WithoutCancel(ctx)
+
+	for start := 0; start < len(items) && ctx.Err() == nil; {
 		end := start
 		for end < len(items) && items[end].ChannelID == items[start].ChannelID {
 			end++
@@ -336,7 +434,7 @@ func (d *Dispatcher) SendDigests(ctx context.Context) (int, error) {
 		start = end
 
 		if group[0].Left {
-			rec, cancel := recording(ctx)
+			rec, cancel := recording(one)
 
 			for _, it := range group {
 				d.skipLeft(rec, it.ID)
@@ -349,11 +447,11 @@ func (d *Dispatcher) SendDigests(ctx context.Context) (int, error) {
 
 		// No room for this plan says nothing of the others: the last emails
 		// of the day are for paying teams.
-		if !d.takeEmail(ctx, useOf(account.ParsePlan(group[0].Plan))) {
+		if !d.takeEmail(one, group[0].TeamID, useOf(account.ParsePlan(group[0].Plan))) {
 			continue
 		}
 
-		if err := d.mail.Send(ctx, digestMessage(group, d.o.BaseURL, d.upgradeFor(group))); err != nil {
+		if err := d.mail.Send(one, digestMessage(group, d.o.BaseURL, d.upgradeFor(group))); err != nil {
 			d.o.Logger.Errorf("notify: digest to channel %d: %v", group[0].ChannelID, err)
 
 			continue
@@ -364,7 +462,7 @@ func (d *Dispatcher) SendDigests(ctx context.Context) (int, error) {
 			ids[i] = it.ID
 		}
 
-		rec, cancel := recording(ctx)
+		rec, cancel := recording(one)
 		err := d.repo.FinishDigest(rec, ids, d.o.Now())
 
 		cancel()
@@ -616,4 +714,24 @@ func digestEmail(items []store.DigestItem, baseURL, upgrade, count, since string
 	}
 
 	return e
+}
+
+// TakeAppointment spends one of the day's emails on open appointments
+// (internal/human). A quarter of the day is theirs, for free alerts and passes
+// together, out of the half that the weekly email may use, so that however many people follow a
+// doctor, alerts about outages still go out.
+func (d *Dispatcher) TakeAppointment(ctx context.Context) (giveBack func(), ok bool) {
+	if giveBack, ok = d.spend(ctx, forAppointment); ok {
+		return giveBack, true
+	}
+
+	d.budget.mu.Lock()
+	defer d.budget.mu.Unlock()
+
+	if !d.budget.appointmentsLogged {
+		d.budget.appointmentsLogged = true
+		d.o.Logger.Errorf("notify: the day's emails about appointments are used up; the next go out after 00:00 UTC")
+	}
+
+	return nil, false
 }

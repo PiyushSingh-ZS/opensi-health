@@ -13,54 +13,63 @@ import (
 // All returns every migration, keyed by version.
 func All() map[int64]migration.Migrate {
 	return map[int64]migration.Migrate{
-		20261004120001:    run(coreTables...),
-		20261004120002:    run(accountTables...),
-		20261004120003:    run(growthTables...),
-		20261006120001:    run(auditTables...),
-		20261006120002:    run(waitlistTables...),
-		20261006120003:    run(contributionTables...),
-		20261006120004:    run(waitlistService...),
-		20261007120001:    run(serviceInterest...),
-		20261008120001:    run(launchCheckEntries...),
-		20261008120002:    run(waitlistPerService...),
-		20261008120003:    run(waitlistAsks...),
-		sharedPageKey:     run(sharedPageIncidents...),
-		unprefixedKey:     run(unprefixedIncidents...),
-		privateStreakKey:  run(privateStreak...),
-		reportedKey:       run(reportedChecks...),
-		dodoProviderKey:   run(dodoProvider...),
-		emailLimitsKey:    run(emailLimits...),
-		deliveryIndexKey:  run(deliveryIndex...),
-		categoriesKey:     run(categories...),
-		weeklyKey:         {UP: addWeekly},
-		alertChoiceKey:    run(alertChoice...),
-		alertHistoryKey:   run(alertHistory...),
-		removedKey:        run(removedItems...),
-		profileKey:        run(profileColumns...),
-		alertEmailKey:     run(alertEmailLinks...),
-		cancelAtEndKey:    run(cancelAtEnd...),
-		unreadKey:         run(unreadTables...),
-		guestKey:          run(guests...),
-		ownersKey:         run(ownerTables...),
-		issuesKey:         run(issueTables...),
-		myServicesKey:     {UP: addMyServices},
-		connectedAppsKey:  run(connectedApps...),
-		serviceUsesKey:    run(serviceUses...),
-		sitesKey:          run(sitesTables...),
-		vendorKey:         run(vendorIncidents...),
-		freeProKey:        run(freeProTables...),
-		passwordsKey:      run(passwords...),
-		lettersKey:        {UP: addLetters},
-		passkeysKey:       run(passkeys...),
-		githubKey:         run(github...),
-		offersKey:         run(offersTables...),
-		githubRemovalsKey: run(githubRemovals...),
-		alertEmailAtKey:   run(alertEmailAt...),
-		lettersOpenKey:    run(lettersOpen...),
-		writtenKey:        {UP: addWritten},
-		sponsorsKey:       run(sponsors...),
-		sponsorChecksKey:  run(sponsorChecks...),
-		freeProWordsKey:   run(freeProWords...),
+		20261004120001:        run(coreTables...),
+		20261004120002:        run(accountTables...),
+		20261004120003:        run(growthTables...),
+		20261006120001:        run(auditTables...),
+		20261006120002:        run(waitlistTables...),
+		20261006120003:        run(contributionTables...),
+		20261006120004:        run(waitlistService...),
+		20261007120001:        run(serviceInterest...),
+		20261008120001:        run(launchCheckEntries...),
+		20261008120002:        run(waitlistPerService...),
+		20261008120003:        run(waitlistAsks...),
+		sharedPageKey:         run(sharedPageIncidents...),
+		unprefixedKey:         run(unprefixedIncidents...),
+		privateStreakKey:      run(privateStreak...),
+		reportedKey:           run(reportedChecks...),
+		dodoProviderKey:       run(dodoProvider...),
+		emailLimitsKey:        run(emailLimits...),
+		deliveryIndexKey:      run(deliveryIndex...),
+		categoriesKey:         run(categories...),
+		weeklyKey:             {UP: addWeekly},
+		alertChoiceKey:        run(alertChoice...),
+		alertHistoryKey:       run(alertHistory...),
+		removedKey:            run(removedItems...),
+		profileKey:            run(profileColumns...),
+		alertEmailKey:         run(alertEmailLinks...),
+		cancelAtEndKey:        run(cancelAtEnd...),
+		unreadKey:             run(unreadTables...),
+		guestKey:              run(guests...),
+		ownersKey:             run(ownerTables...),
+		issuesKey:             run(issueTables...),
+		myServicesKey:         {UP: addMyServices},
+		connectedAppsKey:      run(connectedApps...),
+		serviceUsesKey:        run(serviceUses...),
+		sitesKey:              run(sitesTables...),
+		humanKey:              run(humanTables...),
+		vendorKey:             run(vendorIncidents...),
+		freeProKey:            run(freeProTables...),
+		passwordsKey:          run(passwords...),
+		lettersKey:            {UP: addLetters},
+		passkeysKey:           run(passkeys...),
+		githubKey:             run(github...),
+		offersKey:             run(offersTables...),
+		githubRemovalsKey:     run(githubRemovals...),
+		alertEmailAtKey:       run(alertEmailAt...),
+		lettersOpenKey:        run(lettersOpen...),
+		writtenKey:            {UP: addWritten},
+		sponsorsKey:           run(sponsors...),
+		sponsorChecksKey:      run(sponsorChecks...),
+		freeProWordsKey:       run(freeProWords...),
+		sponsorSeatsKey:       run(sponsorSeats...),
+		appScopeKey:           run(appScope...),
+		agentAccountsKey:      run(agentAccounts...),
+		settleKey:             run(settle...),
+		incidentDeliveriesKey: run(incidentDeliveries...),
+		freeProPlacesKey:      run(freeProPlaces...),
+		otherCategoryKey:      run(otherCategory...),
+		usageKey:              run(usageTables...),
 	}
 }
 
@@ -430,10 +439,12 @@ func run(stmts ...string) migration.Migrate {
 	}}
 }
 
-// The errors MySQL answers an ALTER with that adds what is already there.
+// The errors MySQL answers an ALTER with that adds what is already there, or
+// drops what is gone.
 const (
 	errDuplicateColumn = 1060
 	errDuplicateKey    = 1061
+	errNothingToDrop   = 1091
 )
 
 // applied reports whether err says that the ALTER stmt ran before. MySQL
@@ -443,12 +454,13 @@ const (
 // none did, and the one thing that adds these columns is this very statement.
 // It would not be enough for a column that something else may have added: a
 // migration must never add a column or key that another one adds, and a
-// shipped statement is never edited to add one more.
+// shipped statement is never edited to add one more. A key is dropped by an
+// ALTER that does nothing else.
 func applied(stmt string, err error) bool {
 	var my *mysql.MySQLError
 
 	return strings.HasPrefix(stmt, "ALTER TABLE ") && errors.As(err, &my) &&
-		(my.Number == errDuplicateColumn || my.Number == errDuplicateKey)
+		(my.Number == errDuplicateColumn || my.Number == errDuplicateKey || my.Number == errNothingToDrop && strings.Contains(stmt, " DROP KEY "))
 }
 
 const tableOpts = ` ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci`
@@ -876,4 +888,12 @@ const alertEmailAtKey = 20261228010008
 
 var alertEmailAt = []string{
 	`ALTER TABLE users ADD COLUMN alert_email_at DATETIME(3) NULL AFTER alert_email`,
+}
+
+// otherCategoryKey adds the category of the big services outside the subject
+// of the site (see categoriesKey for what happens without it).
+const otherCategoryKey = 20261231010001
+
+var otherCategory = []string{
+	`ALTER TABLE services MODIFY category ENUM('llm-api','gateway','inference','coding','app','media','agents','infra','other') NOT NULL`,
 }

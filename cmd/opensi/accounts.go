@@ -33,6 +33,8 @@ import (
 // packages: it adapts their types to what the site, the API and the crons
 // need, so that none of those import each other.
 type accounts struct {
+	// keep stores an incident whose alerts are claimed (notify.Options.Keep).
+	keep    func(context.Context, uint64) error
 	h       *account.Handlers
 	disp    *notify.Dispatcher
 	drift   *drift.Runner
@@ -52,10 +54,13 @@ type accounts struct {
 	sponsors *account.Sponsors
 	// letters mails what visitors wrote to us.
 	letters *account.Letters
+	// sitesMail tells the operators what waits on the list of added apps.
+	sitesMail *account.SitesMail
 	// audit is the audit log; nil when it is switched off.
 	audit *account.Audit
 	// checking is held while the customers' own checks run.
 	checking sync.Mutex
+	expiring sync.Mutex // one run of expireAgents at a time
 }
 
 // plans turns the entitlement catalogue into pricing cards. Plan names and
@@ -293,7 +298,13 @@ func (a *accounts) wire(app *gofr.App, s settings, d account.Deps, st *store.Sto
 		// one that has drift scores already.
 		checked := drift.Services(b, s.getenv)
 
+		// Our own calls and endpoint checks can show a major outage that a
+		// status page can't.
+		ours := map[uint32]bool{}
+
 		for _, v := range eng.Snapshot().Services {
+			ours[v.Def.ID] = v.HasM
+
 			for _, m := range v.Models {
 				if m.HasDrift {
 					checked[v.Def.ID] = true
@@ -305,6 +316,8 @@ func (a *accounts) wire(app *gofr.App, s settings, d account.Deps, st *store.Sto
 		for _, def := range b.Catalog.Services {
 			ref := callable(def)
 			ref.Drift = checked[def.ID]
+			ref.NoMajor = noMajor(def, ours[def.ID])
+			ref.AllOut = majorOnlyAllOut(def, ours[def.ID])
 			out = append(out, ref)
 		}
 
@@ -351,6 +364,7 @@ func (a *accounts) wire(app *gofr.App, s settings, d account.Deps, st *store.Sto
 
 	opts.Social = notify.NewSocial(st, func() bool { return holder.Get().Cost.Flags.SocialPosting }, notify.SocialConfigFrom(app.Config), opts)
 	opts.Silence = st.SilenceGuest
+	opts.Keep = a.keep
 	opts.Upgrade = upgradeLine(a.h.Capabilities().Live(account.FeaturePlanPro), s.baseURL, a.h.Offers.Quote)
 	site.Quote, site.Provider = a.h.Offers.Quote, a.h.Billing.PricingProvider
 
@@ -372,6 +386,15 @@ func (a *accounts) wire(app *gofr.App, s settings, d account.Deps, st *store.Sto
 	a.letters = account.NewLetters(a.h, st, app.Config.Get("CONTACT_EMAIL"), web.IssueKind)
 	a.letters.Budget = a.disp.TakeLetter
 
+	if site.SitesOn() {
+		a.sitesMail = account.NewSitesMail(a.h, st, func() account.SitesWaiting {
+			n := site.Sites.Needs()
+
+			return account.SitesWaiting{Harmful: n.Harmful, Other: n.Other, Names: n.Names, Unsure: n.Unsure, Newest: n.Newest}
+		})
+		a.sitesMail.Budget = a.disp.TakeLetter
+	}
+
 	a.h.SetChannelTest(a.disp.SendTest)
 	a.h.SetAlertRetry(a.disp.Retry)
 	a.h.SetOwnMail(a.disp.OwnMail)
@@ -390,6 +413,7 @@ func (a *accounts) wire(app *gofr.App, s settings, d account.Deps, st *store.Sto
 
 	a.h.SetStatusAlertAdded(a.alertAdded)
 	a.h.SetGuests(notify.NewGuests(st, a.disp))
+	a.h.SetPlaceNote(a.disp.Note)
 
 	// A customer's own check that fails three times in a row, or passes
 	// again, is told to the team. Sending talks to mail servers and
@@ -407,6 +431,16 @@ func (a *accounts) wire(app *gofr.App, s settings, d account.Deps, st *store.Sto
 			})
 		},
 	})
+}
+
+// noMajor reports whether nothing we read of a service can show a major
+// outage: its status page can't, and we make no check of our own.
+func noMajor(def *catalog.Service, ownChecks bool) bool { return def.PageNeverMajor() && !ownChecks }
+
+// majorOnlyAllOut reports whether a major outage of a service is read only
+// when every part its status page lists is out.
+func majorOnlyAllOut(def *catalog.Service, ownChecks bool) bool {
+	return def.Official != nil && def.Official.MajorIfAllOut && !ownChecks
 }
 
 // callable is a service as the dashboard offers it for a check of the
@@ -571,6 +605,60 @@ func (a *accounts) alertAdded(ctx context.Context, teamID uint64, serviceID uint
 	go send(context.WithoutCancel(ctx))
 }
 
+// stopWait is how long a process told to stop waits for the alerts under
+// way. GoFr gives its shutdown 30 seconds.
+const stopWait = 20 * time.Second
+
+// stopAlerts returns when the alerts under way are sent, or after stopWait.
+func (a *accounts) stopAlerts() {
+	if a.disp == nil {
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), stopWait)
+	defer cancel()
+
+	a.disp.Stop(ctx)
+}
+
+// resumeAlerts sends what an earlier run claimed and did not send.
+func (a *accounts) resumeAlerts(ctx context.Context) {
+	if a.disp == nil || a.eng == nil || a.st == nil || a.st.DB == nil {
+		return
+	}
+
+	// GoFr cancels a job's context as soon as it is told to stop, and waits for
+	// the job: a send it has begun is to be finished and marked, not cut off.
+	// stopAlerts is what keeps more from starting.
+	incidentOf := func(id uint64) (incident.Incident, bool) {
+		// Asked for each: the sends of one can take minutes.
+		if snap := a.eng.Snapshot(); snap != nil {
+			if inc := snap.Incident(id); inc != nil {
+				return *inc, true
+			}
+		}
+
+		return incident.Incident{}, false
+	}
+
+	err := a.disp.Resume(context.WithoutCancel(ctx), incidentOf)
+	if err != nil {
+		a.log.Errorf("alerts left unsent: %v", err)
+	}
+
+	snap := a.eng.Snapshot()
+	if snap == nil {
+		return
+	}
+
+	all := make([]incident.Incident, 0, len(snap.Incidents))
+	for _, inc := range snap.Incidents {
+		all = append(all, *inc)
+	}
+
+	a.disp.Missed(context.WithoutCancel(ctx), all, incidentOf)
+}
+
 // openIncident is the open incident of a service on its own status, not a
 // sample and not another product's.
 func openIncident(s *engine.Snapshot, serviceID uint32) (incident.Incident, bool) {
@@ -600,6 +688,31 @@ func (a *accounts) everyMinute(ctx *gofr.Context) {
 		}
 	}
 }
+
+// expireAgents ends the accounts that agents opened and nobody took over or
+// used. It writes to places on the way, so it does not hold up the hour's
+// other work, and a run that is still under way is not started again.
+func (a *accounts) expireAgents(ctx context.Context) {
+	if !a.expiring.TryLock() {
+		return
+	}
+
+	go func() {
+		defer a.expiring.Unlock()
+
+		n, err := a.h.ExpireAgents(context.WithoutCancel(ctx))
+		if err != nil {
+			a.log.Errorf("end agents' accounts nobody took over: %v", err)
+		}
+
+		if n > 0 {
+			a.log.Infof("ended %d agents' accounts that nobody took over or used", n)
+		}
+	}()
+}
+
+// agentSignup reports whether agents can open accounts by themselves here.
+func (a *accounts) agentSignup() bool { return a.h != nil && a.h.AgentSignupOn() }
 
 // ownCalls runs the checks of customers' own calls that are due. A run can take
 // longer than the minute between two of them: the next one is then left out,
@@ -638,6 +751,8 @@ func (a *accounts) hourly(ctx *gofr.Context, eng *engine.Engine, now time.Time) 
 	}
 
 	a.loadOwners(ctx)
+
+	a.expireAgents(ctx)
 
 	if now.Hour() == 3 {
 		if err := a.h.Auth.Sweep(ctx); err != nil {
@@ -873,10 +988,14 @@ func whenBooted(ready *atomic.Bool, run func(*gofr.Context)) gofr.CronFunc {
 // waitlist and the weekly email. They do nothing unless a mail really leaves
 // (account.Capabilities.Delivers), are bounded per run, resume at the next
 // minute, and stop when stop is closed.
-func (a *accounts) mail(ctx *gofr.Context, stop <-chan struct{}) {
+func (a *accounts) mail(job context.Context, stop <-chan struct{}) {
 	if a.h == nil || a.st == nil || a.st.DB == nil {
 		return
 	}
+
+	// GoFr cancels a job's context as soon as it is told to stop: the email in
+	// flight is not to be cut off with it. stop is what ends the run.
+	ctx := context.WithoutCancel(job)
 
 	if n, err := a.letters.Send(ctx, stop); err != nil {
 		a.log.Errorf("copies of messages to us: %v", err)
@@ -898,6 +1017,14 @@ func (a *accounts) mail(ctx *gofr.Context, stop <-chan struct{}) {
 
 	a.mailOwners(ctx, stop)
 	a.mailSponsors(ctx, stop)
+
+	if a.sitesMail != nil {
+		if n, err := a.sitesMail.Send(ctx); err != nil {
+			a.log.Errorf("apps that wait for a person: %v", err)
+		} else if n > 0 {
+			a.log.Infof("apps that wait for a person: %d emails sent", n)
+		}
+	}
 
 	if n, err := a.h.Digest.Run(ctx, stop); err != nil {
 		a.log.Errorf("weekly email: %v", err)
@@ -929,8 +1056,11 @@ const (
 // digestFacts is what the weekly email says about the seven days before to,
 // read from the snapshot: nothing here touches the database. Only what we
 // measured ourselves is in it, and generated data only when sample is set (an
-// operator's preview); the facts then say so and are never mailed.
+// operator's preview); the facts then say so and are never mailed. It is about
+// AI services: the big ones of other kinds stay out.
 func digestFacts(s *engine.Snapshot, from, to time.Time, sample bool) account.DigestFacts {
+	s = s.AI()
+
 	f := account.DigestFacts{From: from, To: to, Unread: incident.Covered(s.Unread, from, to), UnreadSince: s.UnreadSince}
 
 	defs := map[string]*catalog.Service{}
@@ -964,8 +1094,14 @@ func digestFacts(s *engine.Snapshot, from, to time.Time, sample bool) account.Di
 
 		f.Sample = f.Sample || inc.Detail.Sample
 
+		// The line gives how long it lasted beside how bad it was.
+		severity := inc.SeverityWord()
+		if !inc.Minor() && !inc.OneLevel() {
+			severity += " at its worst"
+		}
+
 		line := account.DigestIncident{
-			Service: inc.ServiceName, Severity: inc.SeverityWord(), Shown: inc.ShownLine(), Started: inc.CountStart(), Open: inc.Open(),
+			Service: inc.ServiceName, Severity: severity, Shown: inc.ShownLine(), Started: inc.CountStart(), Open: inc.Open(),
 			Official: inc.FromOfficial(), Model: inc.Detail.Model, ByPage: inc.Detail.ByPage,
 			Recovering: inc.Recovering(), Earlier: !known || start.Before(from),
 			ID: inc.ID, Level: inc.Severity, Minor: inc.Minor(), InWeek: inWeek(inc, start, from, to),

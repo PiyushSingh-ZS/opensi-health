@@ -300,7 +300,7 @@ func TestTitlesSayTheTermAndDescriptionsCarryTheSearchTerm(t *testing.T) {
 		if title == "" {
 			t.Errorf("%s: no title", path)
 		} else {
-			if n := wording.Count(title); !titleNamesTheProduct(title) {
+			if n := wording.Count(title); !titleNamesTheProduct(title) && !aboutBig(w, path) {
 				t.Errorf("%s: the title says Super Intelligence %d times, want once (or the short name, when the term does not fit): %q", path, n, title)
 			}
 
@@ -314,11 +314,18 @@ func TestTitlesSayTheTermAndDescriptionsCarryTheSearchTerm(t *testing.T) {
 		} else {
 			own := ownWords(desc, names)
 
-			if n := len(wordAI.FindAllString(own, -1)); n != 1 {
+			// A page about a big service outside the subject does not say the
+			// term (TestNoPageOfABigServiceCallsItSuperIntelligence).
+			once := 1
+			if aboutBig(w, path) {
+				once = 0
+			}
+
+			if n := len(wordAI.FindAllString(own, -1)); n != once {
 				t.Errorf("%s: the description says AI %d times, want once: %q", path, n, desc)
 			}
 
-			if n := wording.Count(own); n != 1 {
+			if n := wording.Count(own); n != once {
 				t.Errorf("%s: the description says Super Intelligence %d times, want once: %q", path, n, desc)
 			}
 
@@ -331,8 +338,15 @@ func TestTitlesSayTheTermAndDescriptionsCarryTheSearchTerm(t *testing.T) {
 			"og:title": meta(body, `<meta property="og:title" content="([^"]*)">`), "og:description": meta(body, `<meta property="og:description" content="([^"]*)">`),
 			"twitter:title": meta(body, `<meta name="twitter:title" content="([^"]*)">`), "twitter:description": meta(body, `<meta name="twitter:description" content="([^"]*)">`),
 		} {
-			if want := map[string]string{"og:title": title, "og:description": desc, "twitter:title": title, "twitter:description": desc}[name]; text != want {
-				t.Errorf("%s: %s is %q, the page says %q", path, name, text, want)
+			// A chat or a feed shows the site's name beside the title, and
+			// the description is written for people there: it may differ
+			// from the one for search engines (Page.ShareDesc).
+			if strings.HasSuffix(name, "title") && (text == "" || title != text && !strings.HasPrefix(title, text+" · OpenSI")) {
+				t.Errorf("%s: %s is %q, the page says %q", path, name, text, title)
+			}
+
+			if text == "" {
+				t.Errorf("%s: %s is empty", path, name)
 			}
 		}
 
@@ -347,7 +361,7 @@ func TestTitlesSayTheTermAndDescriptionsCarryTheSearchTerm(t *testing.T) {
 				continue
 			}
 
-			if own := ownWords(d, names); !wordAI.MatchString(own) || wording.Count(own) == 0 {
+			if own := ownWords(d, names); !aboutBig(w, path) && (!wordAI.MatchString(own) || wording.Count(own) == 0) {
 				t.Errorf("%s: the %v description needs AI and Super Intelligence: %q", path, doc["@type"], d)
 			}
 		}
@@ -424,7 +438,7 @@ func TestTheHomeHeroSaysTheTermInFull(t *testing.T) {
 		}
 	}
 
-	hero := section(body, `class="first night"`)
+	hero := section(body, `<section class="first"`)
 	if !strings.Contains(hero, `class="hero-title"`) {
 		t.Fatal("the home page has no first screen")
 	}
@@ -506,13 +520,13 @@ func TestTheOwnersStringsAreOnThePage(t *testing.T) {
 		want []string
 	}{
 		"/tools": {do(t, w.tools, in{}).body, []string{
-			`>Every Super Intelligence service we track, on one live board</h1>`, "Live status for every Super Intelligence service we track: ",
+			`>Every service we track, on one live board</h1>`, "Live status for every Super Intelligence service we track: ",
 		}},
 		"/": {do(t, w.home, in{}).body, []string{
 			`>Know when something breaks</h2>`, "We’re independent, not affiliated with any provider.",
 			"Not affiliated with any provider. Names and marks belong to their owners.",
 		}},
-		"the 404 page": {do(t, w.status, in{path: map[string]string{"slug": "nope"}}).body, []string{`<a href="/tools" class="btn2">All Super Intelligence services</a>`}},
+		"the 404 page": {do(t, w.status, in{path: map[string]string{"slug": "nope"}}).body, []string{`<a href="/tools" class="btn2">All services</a>`}},
 	} {
 		for _, want := range tc.want {
 			if !strings.Contains(untied(tc.body), want) {

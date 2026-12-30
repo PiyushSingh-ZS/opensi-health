@@ -29,10 +29,13 @@ const (
 	CatMedia     Category = "media"
 	CatAgents    Category = "agents"
 	CatInfra     Category = "infra"
+	// CatOther are the most used services outside the subject of the site:
+	// they are not Super Intelligence services, and no page says they are.
+	CatOther Category = "other"
 )
 
 // Categories is the display order used by the directory.
-var Categories = []Category{CatLLM, CatGateway, CatInference, CatCoding, CatApp, CatMedia, CatAgents, CatInfra}
+var Categories = []Category{CatLLM, CatGateway, CatInference, CatCoding, CatApp, CatMedia, CatAgents, CatInfra, CatOther}
 
 // Label is the singular name shown beside a service.
 func (c Category) Label() string {
@@ -53,6 +56,8 @@ func (c Category) Label() string {
 		return "Agent and context tool"
 	case CatInfra:
 		return "Cloud and data"
+	case CatOther:
+		return "Big service"
 	}
 
 	return string(c)
@@ -77,6 +82,8 @@ func (c Category) Plural() string {
 		return "Agent and context tools"
 	case CatInfra:
 		return "Cloud and data"
+	case CatOther:
+		return "Other big services"
 	}
 
 	return string(c)
@@ -158,7 +165,7 @@ type Intervals struct {
 
 // OfficialSpec points at a vendor status page.
 type OfficialSpec struct {
-	Format string `yaml:"format"` // statuspage | incidentio | instatus | rss | gworkspace | gcloud | awshealth | rhealth | betterstack
+	Format string `yaml:"format"` // statuspage | incidentio | instatus | rss | gworkspace | gcloud | awshealth | rhealth | betterstack | slack
 	URL    string `yaml:"url"`    // machine-readable endpoint we poll
 	Page   string `yaml:"page"`   // human page we link to; defaults to URL
 	// Owner is whose status page this is, when it is not the service's own:
@@ -178,8 +185,9 @@ type OfficialSpec struct {
 	// against this service. An incident that names no component counts.
 	// Empty counts every incident. Names match without regard to case.
 	Components []string `yaml:"components"`
-	// ExcludeComponents are components of the page that are not this service
-	// because they have entries of their own. Their statuses are not read,
+	// ExcludeComponents are components of the page that are not this service:
+	// they have entries of their own, or they are another company's that the
+	// page lists beside the service's parts. Their statuses are not read,
 	// and an incident that names only them does not count.
 	ExcludeComponents []string `yaml:"exclude_components"`
 	// PerModelIncidents is set for a provider whose page files an incident
@@ -193,16 +201,54 @@ type OfficialSpec struct {
 	// makes the gateway degraded at most, never a partial or major outage.
 	PerRouteIncidents bool `yaml:"per_route_incidents"`
 	// Whole is set for the page of a whole platform (a cloud): many products
-	// and places, one page. On a summary page the title of an incident names
+	// and places, one page, of any format. On a summary page the title of an incident names
 	// the components the incident lists, and a maintenance window in one
 	// place does not change the platform's state. On a feed, which gives no
-	// impact of its own, the state read from the words is a partial outage
-	// at most. Not for a source narrowed to components.
+	// impact of its own, and on an Instatus summary, which lists no parts, the
+	// state is a partial outage at most. Not for a source narrowed to components.
 	Whole bool `yaml:"whole"`
+	// MajorIfAllOut is set beside Whole for a summary page whose headline
+	// may say critical while only one part is out: the service is in a major
+	// outage only where every part the page lists is, and else in a partial
+	// one at most. A feed or an Instatus page needs no such mark: Whole alone
+	// holds them to a partial outage.
+	MajorIfAllOut bool `yaml:"major_if_all_out"`
 	// NoEnds is set for a feed whose entries never say when an incident
 	// ends. No incident can be read from it truthfully, so none is: the page
 	// is fetched, and the service says why it has no status from it.
 	NoEnds bool `yaml:"feed_never_ends"`
+}
+
+// NeverMajor reports whether a page read with this format can never show a
+// major outage: Slack never says that all of it is down, and of a whole
+// platform a feed or an Instatus summary cannot show it.
+func NeverMajor(format string, whole bool) bool {
+	return format == "slack" || whole && (format == "rss" || format == "instatus")
+}
+
+// PageNames are what a provider's list of products may call a service.
+func (s *Service) PageNames() []string {
+	names := []string{s.Name, s.ShortName(), s.Product}
+	names = append(append(append(names, s.Called...), s.Spoken...), s.Aliases...)
+
+	for _, n := range s.Also {
+		names = append(names, n.Slug, n.Name)
+	}
+
+	return names
+}
+
+// SameName compares names without their spaces, hyphens and case: "Gemini
+// Notebook" is the alias gemini-notebook.
+func SameName(a, b string) bool {
+	plain := func(s string) string { return strings.NewReplacer(" ", "", "-", "").Replace(strings.ToLower(s)) }
+
+	return plain(a) == plain(b)
+}
+
+// PageNeverMajor is NeverMajor of the service's official page.
+func (s *Service) PageNeverMajor() bool {
+	return s.Official != nil && NeverMajor(s.Official.Format, s.Official.Whole)
 }
 
 // Mixed reports whether the page also lists what is not the service, such as
@@ -289,8 +335,8 @@ type ModelSpec struct {
 	// or "between_tools". Not every model accepts either; empty sends none.
 	Thinking string `yaml:"thinking"`
 	Name     string `yaml:"name"` // display name; defaults to ID
-	// Every overrides the profile's interval for this one model: "24h" for
-	// a model the shipped budget pays to call once a day. PROBE_INTERVALS
+	// Every overrides the profile's interval for this one model: "5m" for
+	// the one model the shipped budget pays for. PROBE_INTERVALS
 	// still wins on an instance that sets it. Zero means "use the profile".
 	Every Duration `yaml:"every"`
 	// Provider is the slug of the service that actually serves this model when
@@ -445,8 +491,19 @@ func (o *OfficialSpec) narrowed() bool {
 func (s *Service) OfficialLink() string {
 	const label = "Official status page"
 
+	if scope := s.OfficialScope(); scope != "" {
+		return label + " (" + scope + ")"
+	}
+
+	return label
+}
+
+// OfficialScope says where the official page is, whose else it is and what of
+// it we read, when it is not simply the service's own: "status.x.ai, shared
+// with xAI". It is empty for a page of the service alone that we read whole.
+func (s *Service) OfficialScope() string {
 	if s.Official == nil || (s.Official.Owner == "" && s.Official.Covers == "") {
-		return label
+		return ""
 	}
 
 	host := s.OfficialPage()
@@ -463,7 +520,7 @@ func (s *Service) OfficialLink() string {
 		parts = append(parts, "for "+s.Official.Covers)
 	}
 
-	return label + " (" + strings.Join(parts, ", ") + ")"
+	return strings.Join(parts, ", ")
 }
 
 func (s *Service) OfficialPage() string {
@@ -506,6 +563,10 @@ type Monitor struct {
 	Mixed bool
 	// Whole is OfficialSpec.Whole.
 	Whole bool
+	// MajorIfAllOut is OfficialSpec.MajorIfAllOut.
+	MajorIfAllOut bool
+	// PageNames is Service.PageNames.
+	PageNames []string
 	// Calls are the names a notice may call the whole service of an official
 	// page by, and NoAPI says that "the API" is not the whole of it.
 	Calls []string
@@ -812,7 +873,7 @@ func (s *Service) expand(kinds map[string]bool) error {
 		}
 
 		switch o.Format {
-		case "statuspage", "incidentio", "instatus", "rss", "rhealth", "betterstack", "awshealth":
+		case "statuspage", "incidentio", "instatus", "rss", "rhealth", "betterstack", "awshealth", "slack":
 		case "gcloud":
 			// The same list as gworkspace, read for the whole cloud.
 			if strings.Contains(o.URL, "#component=") {
@@ -851,8 +912,8 @@ func (s *Service) expand(kinds map[string]bool) error {
 		}
 
 		if len(o.ExcludeComponents) > 0 {
-			if o.Format != "statuspage" && o.Format != "incidentio" {
-				return fmt.Errorf("%s: exclude_components is for a statuspage or incidentio source", s.Slug)
+			if o.Format != "statuspage" && o.Format != "incidentio" && o.Format != "betterstack" {
+				return fmt.Errorf("%s: exclude_components is for a statuspage, incidentio or betterstack source", s.Slug)
 			}
 
 			if len(o.Components) > 0 || strings.Contains(o.URL, "#component=") {
@@ -861,20 +922,21 @@ func (s *Service) expand(kinds map[string]bool) error {
 		}
 
 		if o.Whole {
-			if o.Format != "statuspage" && o.Format != "incidentio" && o.Format != "rss" {
-				return fmt.Errorf("%s: whole is for a statuspage, incidentio or rss source", s.Slug)
-			}
-
 			if len(o.Components) > 0 || strings.Contains(o.URL, "#component=") {
 				return fmt.Errorf("%s: a whole platform is not narrowed to a component", s.Slug)
 			}
 		}
 
+		if o.MajorIfAllOut && (!o.Whole || o.Format != "statuspage" && o.Format != "incidentio") {
+			return fmt.Errorf("%s: major_if_all_out is for a whole statuspage or incidentio source", s.Slug)
+		}
+
 		add(&Monitor{Kind: KindOfficial, Mode: ModeOfficial, Target: o.URL, Name: "Official status page",
 			Format: o.Format, Components: o.Components, Excluded: o.ExcludeComponents, PerModel: o.PerModelIncidents, PerRoute: o.PerRouteIncidents, Mixed: o.Mixed(),
-			Whole: o.Whole, NoEnds: o.NoEnds, Every: s.Intervals.Official.D(),
-			Calls: slices.Concat([]string{s.Name, s.ShortName()}, s.Called, s.Spoken),
-			NoAPI: s.Category != CatLLM && s.Category != CatGateway && s.Category != CatInference && !strings.HasSuffix(s.Product, " API")})
+			Whole: o.Whole, MajorIfAllOut: o.MajorIfAllOut, NoEnds: o.NoEnds, Every: s.Intervals.Official.D(),
+			PageNames: s.PageNames(),
+			Calls:     slices.Concat([]string{s.Name, s.ShortName()}, s.Called, s.Spoken),
+			NoAPI:     s.Category != CatLLM && s.Category != CatGateway && s.Category != CatInference && !strings.HasSuffix(s.Product, " API")})
 	}
 
 	for _, h := range s.HTTP {

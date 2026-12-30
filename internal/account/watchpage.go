@@ -15,6 +15,7 @@ import (
 	"github.com/opensi-health/opensi-health/internal/myservices"
 	"github.com/opensi-health/opensi-health/internal/netguard"
 	"github.com/opensi-health/opensi-health/internal/store"
+	"github.com/opensi-health/opensi-health/internal/usage"
 )
 
 const (
@@ -124,6 +125,8 @@ func (h *Handlers) firstLook(ctx *gofr.Context, typed, address string) (myservic
 		Name: watchCookie, Value: url.QueryEscape(address) + saw, Path: "/", HttpOnly: true, Secure: h.secure,
 		SameSite: http.SameSiteLaxMode, MaxAge: int(watchTTL / time.Second),
 	})
+
+	h.did(ctx, usage.Tried)
 
 	return seen, nil
 }
@@ -408,14 +411,20 @@ type mailView struct {
 	Emails []string
 	// Others are the channels with no limit a day, by name.
 	Others []string
+	// Paused are the channels it would go to that are paused.
+	Paused []string
 }
 
 func (h *Handlers) mailOf(ctx *gofr.Context, s *Session, v myservices.View, chans []store.AlertChannel) mailView {
 	m := mailView{OwnMail: h.ownMail(ctx, s)}
 
-	for _, c := range switchedOn(chans) {
+	for _, c := range chans {
 		switch n := ChannelLabel(c.Kind, c.Target); {
-		case len(v.Channels) > 0 && !slices.Contains(v.Channels, c.ID):
+		case len(v.Channels) > 0 && !slices.Contains(v.Channels, c.ID) || c.Left:
+		case !c.Enabled:
+			if !slices.Contains(m.Paused, n) {
+				m.Paused = append(m.Paused, n)
+			}
 		case c.Kind == ChannelEmail:
 			m.Emails = append(m.Emails, c.Target)
 		case !slices.Contains(m.Others, n):

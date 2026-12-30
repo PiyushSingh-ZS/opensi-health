@@ -133,7 +133,7 @@ func siteFrom(t *testing.T, f fixture) (*Web, time.Time) {
 	simulated, getenv := true, func(string) string { return "" }
 	if f.real {
 		simulated, getenv = false, func(string) string { return "test-key" }
-		b.Cost.Cost.DailyBudgetUSD = 1e6
+		b.Cost.Cost.DailyBudgetUSD, b.Cost.Cost.MaxCallUSD = 1e6, 0
 	}
 
 	if f.shipped {
@@ -291,7 +291,7 @@ func TestEveryPublicPageRenders(t *testing.T) {
 		{"model", w.model, map[string]string{"slug": "openai", "model": model}, "", []string{"Quality drift", "Drift leaderboard"}},
 		{"is it down", w.isDown, map[string]string{"slug": "chatgpt"}, "", []string{"Is ChatGPT down right now?", "No, ChatGPT is working", "I’m having a problem", `"@type":"FAQPage"`, "If ChatGPT isn’t working for you"}},
 		{"is it down via alias", w.isDown, map[string]string{"slug": "chat-gpt"}, "", []string{`rel="canonical" href="https://opensi.health/status/openai"`, "Is the OpenAI API down right now?"}},
-		{"tools", w.tools, nil, "", []string{"Every Super Intelligence service we track, on one live board", "Cursor", "Suggest a service", "Measured by us"}},
+		{"tools", w.tools, nil, "", []string{"Every service we track, on one live board", "Cursor", "Suggest a service", "Measured by us"}},
 		{"tools category", w.tools, map[string]string{"category": "gateway"}, "", []string{"Gateways: live status", "OpenRouter"}},
 		{"incidents", w.incidents, nil, "", []string{"Incidents we recorded", "Anthropic"}},
 		{"incident", w.incident, map[string]string{"id": jsonNumber(inc.ID)}, "", []string{"Timeline", "Success rate during the incident", "Incident opened: our checks showed a problem on 2 readings in a row", "Copy link to this incident", "data-chart="}},
@@ -890,5 +890,26 @@ func TestAccountPagesAreDescribed(t *testing.T) {
 
 	if !strings.Contains(string(page), `href="/terms"`) || !strings.Contains(string(page), `href="/privacy"`) {
 		t.Error("the sign-in page does not link the Terms and the Privacy policy")
+	}
+}
+
+// A range someone chose without scripts opens the part that its chart is in.
+func TestAChosenRangeOpensItsPart(t *testing.T) {
+	t.Parallel()
+
+	w, _ := site(t)
+
+	const shut = `<section id="ttft" class="fold"><details><summary>`
+
+	get := func(rng string) string {
+		return do(t, w.status, in{path: map[string]string{"slug": "openai"}, query: map[string]string{"range": rng}}).body
+	}
+
+	if !strings.Contains(get(""), shut) {
+		t.Error("the latency part is open before anyone asks for it")
+	}
+
+	if body := get("7d"); strings.Contains(body, shut) || !strings.Contains(body, `<section id="ttft" class="fold"><details open>`) {
+		t.Error("the latency part stays shut after a range is chosen")
 	}
 }

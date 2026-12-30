@@ -90,6 +90,7 @@ This file is the only place a plan is interpreted. Everything else calls
 | No webhook secret means every webhook is refused. | An unset secret must not mean "signed with the empty key". |
 | Events are applied in arrival order, with one exception: while a team's subscription is paying, a non-paying event about a *different* subscription (another provider or another external ID) is ignored in `Billing.apply`. | A team has one subscription row, so an abandoned first checkout expiring a day later must not end the plan the team pays for. **An out-of-order delivery for the same subscription can still leave an older status in place** until the next event. |
 | A team with a paying subscription cannot start a second checkout. There is no plan change, cancellation or customer portal in the app. | A second checkout would bill twice. Changes go through the provider's dashboard. |
+| Only the Billing page's policy names Dodo's customer portal, and only the one of the mode that is set up (`PortalHosts`). What leads to a checkout, for a plan or for a sponsor, is a link | Browsers hold a form to `form-action` through every redirect, and stop it without a word: "Manage subscription" did nothing in Chrome. They don't hold a link. The journeys' browser and `smoke/run.sh --billing` now stop where a real one does |
 | Only the team owner can check out. `GET /app/billing/checkout` creates the session and redirects, only to an `https` URL. Without a `provider` parameter, `Billing.Checkout` uses the first configured provider that sells the plan (Stripe before Razorpay). | The pricing page links to a plan and names no provider. |
 
 ## 6. API keys and metering
@@ -121,8 +122,27 @@ This file is the only place a plan is interpreted. Everything else calls
 | Rule and channel management is `notify.Manager`, used by the handlers through the `account.Alerts` interface. | Same import direction. |
 | Customer URLs must be `https`, with no user info, and every address the host resolves to must be public. The check runs at save time and again in the dialer's `Control` hook, on the address actually dialled. | DNS can answer differently later. |
 | Outbound alert calls follow **no redirect at all** and ignore proxy settings. | Stricter than "no redirect to a private address"; a 3xx is a failed delivery. |
-| The delivery row is inserted before sending; a duplicate key means nothing is sent. A second attempt is made inside the same claim only for a 5xx, a 429 or a transport error (`retryable`); any other answer, a blocked address or a bad secret fails at once. Then `failed` is recorded, under a context that outlives the caller (`recording`), so a cancelled send does not leave the row `pending`. | **A failed delivery is not retried later**: the key is spent. |
-| `dedupe_key = SHA-256(rule\|channel\|incident\|event[\|severity\|current])`. | A severity change alerts once per severity. |
+| The delivery row is inserted before sending; a duplicate key means nothing is sent (but see `claimAgain` and `Resume` below). A second attempt is made inside the same claim only for a 5xx, a 429 or a transport error (`retryable`); any other answer, a blocked address or a bad secret fails at once. Then `failed` is recorded, under a context that outlives the caller (`recording`), so a cancelled send does not leave the row `pending`. | **A failed delivery is not retried later**: the key is spent. |
+| `dedupe_key = SHA-256(rule\|channel\|incident\|event[\|severity\|current[\|again n]][\|period n])`. `n` counts how often the step (worst level with level now) was told since the incident last opened, from the timeline's lines; the first has no number, as in the keys stored before. | Counting stored lines gives the same answer after a restart, and on a second server that read the same changes. The time of sending would not. |
+| Whether an `updated` alert goes is decided on the last level told (`Incident.LevelNews`). A worse level is told at once. A milder one is told unless an easing to that level was told within the wait, and then the last level told stays the worse one. The wait is 30 minutes after the first easing told to a level and doubles with each further one, to 8 hours at most; opening again starts it anew. The same level is not told. The opening counts as told, and a change that alerted nobody (`Detail.Unsent`) does not. | A page that keeps going up and down costs fewer emails the longer it does so. A worsening is never held, and any 30 minutes hold at most one easing to each level. |
+| An easing held back is not sent when the wait is over: only a new change brings it. | Until then the reader has a worse level than the real one, which is the side to err on. The end is told as before. |
+| "Told" means that the alerts were claimed, per incident and not per follower. One that failed or was capped counts ("Sent alerts" shows it), and so does one claimed and not sent, until the server is started again or `Resume` takes it up (see below). | The claim is what makes an alert go out once. A record per follower would be another table. |
+| An `updated` alert goes by what the channel last heard too: the level in the subject of its latest delivery about the incident (`LastSaid`, `levelHeard`). A channel that heard the level of now is sent nothing. A change held back is still sent to a channel that heard a milder level, under a key with the time of the change (`late <unix>`). | A team that adds its alert while an easing is held back hears the milder level, and everyone else still has the worse one. The subject is already stored, so there is no new column. A guest's delivery now stores it too. |
+| `updated` emails stop 20 short of the day's cap when the level is worse than the channel last heard, and 35 short when it is milder (`leaves` in `internal/notify/digest.go`; never more than half of a smaller cap). Openings, ends and the first word of an open incident may use all of it. The weekly email counts in the day, so once it has used its 35, no easing is emailed that day. One held back is recorded as capped with `store.CappedKept`, which "Sent alerts" and the channel list show; sending it again counts as what it was to the channel then (`useFor`). | An incident that goes up and down can have many followers, and the day has 70 emails for everyone. What is new or over matters more than a step in between, and a step up more than a step down. |
+| Every delivery about a change is claimed before any of them is sent, and the calls about one incident claim in the order they came (`run`). A send is never waited for by the next claim. | What a channel last heard is read from the claims, so it has to be written before the next change asks. |
+| A channel gets the alerts about an incident in the order of their claims (`lines`; guests' channels, for all incidents, as before). A later alert that is ready sends the one still waiting ahead of it in its own workers, and then itself. | A later alert must not arrive before an earlier one, nor wait for other channels' sends. Nothing is dropped. |
+| A claim about an incident that was not sent is sent later by `Dispatcher.Resume`, a job run every minute: of each channel and incident only the latest row, if it is pending, older than `staleClaim` (1 minute) and claimed before this run or 10 minutes ago, and at most 6 hours old. A row this process is at work on, or is sending again for its team (`Retry`), is left alone. The channel and rule still have to be there and on. One guarded `UPDATE` takes the row (`Retake`), so of two servers one sends it. The rows are read again once it is their turn: a channel that newer news was claimed for meanwhile is left to that. | A server can be killed or deployed between the claims and the sends. Ten minutes is far longer than a server at work needs. After 6 hours the news is history, which the pages tell, and the mail service keeps a key for 24. |
+| What is sent late is about the incident as it is then: an open one with its level now, to a channel that last heard another (or whose unsent row named a milder one, as it may have gone without being marked); one that is over as resolved, only to a channel that heard of it and only within an hour of the end. Other words take another dedupe key and free the old one. | Old news is worse than none. A send and its mark are two steps, so a pending row may have arrived. |
+| An email about an incident carries the idempotency key `<dedupe key>/<row>`. A conflict (409) for a row taken up again counts as sent. | The mail service then drops the second of a send that went but was not marked. By the row too, because the same dedupe key can come round again. Chat channels and webhooks have no such key and can get a message twice. |
+| Where a claim about an incident finds its key taken although the channel last heard other news, a row that the channel has heard other news since gives the key up, and a pending one that nobody is at work on is claimed again (`claimAgain`). | A server that ended before it stored the incident counts the same change again. |
+| A claim about an incident that the delivery log does not take in time is asked for again after 2, 4, 8, 16 and 32 seconds (`claimLate`), in line with the other calls about the service's incidents and on a goroutine of its own. Newer news claimed for that channel about the same incident takes its place. News about another incident of the service does not wait for it, and can arrive first. A channel that such news waits for hears the level of now also where it heard it last. A process told to stop asks once more and ends. A database that answers again after that, or a server killed while it waits, leaves those channels without a row and without this news. | Without a row nothing else would send it. |
+| The daily digest and the emails of the `mail` job are sent on a context GoFr does not cancel; a stop ends each between two emails. | GoFr cancels a cron job's context as soon as it is told to stop, which cut off the email in flight. |
+| A process told to stop starts no send about an incident after 8 seconds, still claims, and waits up to 20 seconds for those under way (`Stop`), beside the last flush. | GoFr gives a shutdown 30 seconds, and the last flush has 20 of them at the same time. It cancels a cron job's context at once, so `Resume`'s sends are not on it. What is held back is sent by `Resume`. A process stopped within its first minute has no job waiting yet (see `lastFlush`): what it was sending is cut off and left to `Resume`. |
+| Each question to, and claim in, the delivery log about an incident has 5 seconds; what the channels of a change last heard is one query per 500 (`LastSaidAll`). | One that hangs must not hold up everyone else's alert. |
+| A change of the provider's mark alone (`Event.Marked`) sends nothing. | Rules go by the level, which the mark leaves as it was, so no rule newly matches. |
+| The incident is stored once every delivery of an alert about it is claimed (`Options.Keep`), without waiting for the minute's flush. A failed write stays buffered for the next flush. | A server stopped after sending knows what it told. Stored before the claims, a stop between the two would count as told what nobody was sent. Every claim is written before the first send, so the incident is stored as the sending starts; a stop before that write ends is still possible. |
+| Two servers that read different things, as around a deploy, each decide on their own lines, and the row keeps those of the one that wrote last: a later return to a level can then go untold. | One server runs at a time; the overlap is short. |
+| An incident open before this rule kept no opening level: it may tell one easing more, and while old and new servers run side by side one alert may go twice. What the version before read and did not send counts as told. After a rollback the older version drops the new fields when it writes the row and tells by its own rule, and the incident then counts as one open before this rule. | Better an alert twice than a key used twice. |
 | The stored error text drops the URL. | For Slack and webhooks the URL is the credential. |
 | Webhook signature: `X-OpenSI-Signature: sha256=` + hex HMAC-SHA256 of `timestamp + "." + body` under the channel secret; `X-OpenSI-Timestamp` is unix seconds. | Signing the timestamp lets a receiver refuse a replay. |
 | The incident ID is a JSON **string** in the webhook body. | It does not fit a JSON number. |
@@ -470,7 +490,7 @@ the "You are subscribed" page; the Free plan's feature line ("Weekly digest",
 | Who is asked | A signed-in person has a switch on Alerts and in Settings, off until they turn it on, and one offer of it on the overview and Alerts until they answer (`users.weekly_asked_at`). Nobody is added by a release or a sign-in. |
 | A week with no mail | The reason is kept in `digest_weeks`, logged once and shown on `/admin/digest`, with the failed tries. |
 | One per week, nearly always | Insert `digest_sends` (claim), send, set `sent_at`. A failed send deletes the claim and is tried again later. So a send that fails here after the provider had accepted it (a timeout, a lost answer, a stop in the middle) is sent twice. A crash leaves the claim: that subscriber is skipped for that week (at most one per running job). |
-| Share of the day's emails | The site sends at most 70 emails a day (`notify.DailyEmailCap`), alerts and the weekly email together. The weekly email may use at most half (35), counted from `digest_sends` after a restart; alerts and the daily alert digest may use whatever is left of the whole. A list longer than two days' halves is not all reached in its 24 hours, and `/admin/digest` says so. |
+| Share of the day's emails | The site sends at most 70 emails a day (`notify.DailyEmailCap`), alerts and the weekly email together. The weekly email may use at most half (35), counted from `digest_sends` after a restart; alerts and the daily alert digest may use whatever is left of the whole, except that `updated` alerts leave the last ones to incidents that open or end (section 8). A list longer than two days' halves is not all reached in its 24 hours, and `/admin/digest` says so. |
 | A failed send | It ends the run. The next try waits 5, 10, 20, 40 and then 60 minutes, until a send goes out, and goes on with the next subscriber, so one refused address does not hold the list. The email it spent is given back only when the provider answered with an error status (`account.Refused`): after a timeout or a lost connection the mail may have gone. The wait is in memory. |
 | Bounds | 200 mails a run, 50 ms apart, so about 12,000 an hour; resumed every minute until the list is done or the 24 hours are over; stops when the process is told to stop. |
 | `Mail` absent, or dev | Nothing is read, claimed or sent. In dev the text is rendered on `/admin/digest` only. |
@@ -631,6 +651,7 @@ fails for a table that is added and not decided here.
 | `users` | Deleted. |
 | `teams` | Those they own: deleted. |
 | `team_members`, `sessions`, `alert_email_links`, `app_grants`, `owner_claims` | Deleted with the person (foreign key), and with a claim its corrections (`owner_requests`). `Owners.Load` then reads the claims again, so that the page of the service stops saying so. |
+| `human_watches`, `human_deliveries`, `human_passes` | Whom they follow at `/human`, the openings they were emailed about, and passes: deleted with the person (foreign key). |
 | `subscriptions`, `alert_rules`, `alert_channels`, `private_targets`, `api_keys` | Of teams they own: deleted with the team (foreign key). |
 | `alert_channels` of other teams | Email channels to their sign-in or alert address: deleted, unless another member of that team uses the address. Any other channel they added is the team's and stays. |
 | `alert_rules`, `private_targets`, `api_keys` of other teams | Stay: they are the team's. `alert_rules.user_id` then holds a number that leads to nobody. |
@@ -711,6 +732,22 @@ On with `SITES_PRIVATE=on`, together with the above.
 | `/ai` lists apps in the words of their makers' own documentation; an app without a page there on adding a server and signing in is not listed. A link opens the app where its maker has one, otherwise there is one line to copy. | A step that is not true costs more than a missing app. |
 | Of the site's emails of a day, a part always stays for alerts, and tests take only a few. | An alert matters more than a test. Sign-in with Google needs no email. |
 
+### Rollback
+
+An older version does not show a pause or undo one. After a rollback, start what is paused again, for the teams whose plan covers every alert they have. The last statement lists the other teams: leave their alerts paused, and write to them. Accounts of agents that nobody claimed stay as they are.
+
+```sql
+UPDATE alert_rules SET enabled = 1 WHERE enabled = 0 AND team_id IN (SELECT id FROM (
+  SELECT t.id FROM teams t JOIN alert_rules r ON r.team_id = t.id
+  WHERE NOT EXISTS (SELECT 1 FROM agent_accounts a WHERE a.team_id = t.id AND a.claimed_at IS NULL)
+  GROUP BY t.id, t.plan HAVING t.plan <> 'free' OR COUNT(DISTINCT r.service_id) <= 3) AS fits);
+UPDATE alert_channels c JOIN teams t ON t.id = c.team_id SET c.enabled = 1 WHERE c.enabled = 0 AND t.owner_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM agent_accounts a WHERE a.team_id = t.id AND a.claimed_at IS NULL);
+SELECT t.id, t.owner_id FROM teams t JOIN alert_rules r ON r.team_id = t.id
+  WHERE t.plan = 'free' AND NOT EXISTS (SELECT 1 FROM agent_accounts a WHERE a.team_id = t.id AND a.claimed_at IS NULL)
+  GROUP BY t.id, t.owner_id HAVING COUNT(DISTINCT r.service_id) > 3 AND SUM(r.enabled = 0) > 0;
+```
+
 ## Pro for free (2026-12-25)
 
 An operator gives Pro to an address, up to a last day (`/admin/free-pro`,
@@ -728,12 +765,34 @@ table `free_pro`).
 | The email is shown whole and goes only on the operator's press | It is about one person. Somebody who has Pro for free is left out of the "Pro can now be bought" notice |
 | The page shows the email itself, in a frame with no scripts and no links | Its plain text is not what most people see. The frame is of our own origin, so that the page can make it as tall as the email; nothing in it can run (`Message.Page`) |
 | The operator's own words (`free_pro.words`) and the note only operators see (`note`) are two fields | One goes into the email and the other never does. The words are kept with the row, so that an email that did not go out is sent later as it was written |
-| 10 at once (`FREE_PRO_LIMIT`) | A free place costs email, not money, and some of a day's emails have to stay for everybody else |
+| 10 at once (`FREE_PRO_LIMIT`), or the number an admin sets on the page (`free_pro_places`) | A free place costs email, not money, and some of a day's emails have to stay for everybody else. Those accounts use the day's alert emails as paying ones do, except for the last 15, which stay for who pays (`notify.PaidReserve`; whether a team pays is read only once the others are used). So more places leave fewer for everybody, and none of them takes a paying account's. The page says so. A lower number ends nobody's Pro |
 | A row is deleted a year after it ended, and with the account | It holds an address and a note |
+
+### From an AI app
+
+An operator can give it from an app they connected (`internal/account/freepro_app.go`,
+the tools `pro_waitlist` and `give_pro`).
+
+| Decision | Why |
+| --- | --- |
+| A tick of its own on the page that connects an app, empty each time | A connection from before, or one made in a hurry, gains nothing by itself |
+| To everybody else the tools are unknown ones | There is nothing for them to ask for |
+| Two calls, and a code that gives what it was shown with | An app has no page of ours where a person presses a button. A list, a day or an email that changed since is shown again and gives nothing |
+| An app sees the ends of each address, of its domain too, and the row's number | The addresses were given to us and not to the maker of an app. Who it is exactly stands on the waitlist page. What a stranger typed as an address can't speak to the app either |
+| The limits, who is left out, the emails and the log are the page's | It is the same code. The log names the app |
+| An access token of such a connection is kept for a month after it ran out | It opens nothing. With it the app is told to renew it when it asks what tools there are, instead of getting the short list |
 
 ### Rollback
 
 Before a rollback that lasts past a free Pro's last day, set the teams that have Pro for free to Free by hand (`teams.plan`, for each `free_pro` row with `raised` and no `ended_at` whose team's plan is `pro` and has no subscription that is active, trialing, past_due or pending): an older version does not end it.
+
+### Several people at once
+
+| Decision | Why |
+| --- | --- |
+| Pro for many at once is all or nothing | `GiveFreePros` gives it to everybody the page showed in one transaction, each with an email that waits. If somebody on it got Pro or paid in between, or a place is missing, nobody gets it and the page is shown again |
+| A press gives what the page showed and nothing else | The form carries a hash of the people, the day, the words and the email's sender. Where they differ now, the page comes back with what is there now. A second press of the same form gives nothing and sends nothing |
+| Those emails wait with the written ones (`written_mails`, feature `free_pro`) | They share that queue's part of the day, so sign-in links and alerts keep theirs, and one that fails doesn't stop the others. Just before each is sent it is checked again: no email to somebody whose free Pro ended, who pays by then, or who was written to from the Free Pro page |
 
 ## Signing in with a password (2026-12-25)
 
@@ -829,8 +888,8 @@ app.
 
 ## The sponsor's sign (2026-12-25)
 
-One company at a time pays for a sign with its logo in the city on the home
-page (`/sponsor`, `/admin/sponsors`, tables `sponsor_*`).
+Up to three companies at a time pay for a sign with their logo in the city on
+the home page (`/sponsor`, `/admin/sponsors`, tables `sponsor_*`).
 
 | Decision | Why |
 | --- | --- |
@@ -855,8 +914,15 @@ page (`/sponsor`, `/admin/sponsors`, tables `sponsor_*`).
 | The price is ours and goes to Dodo with each checkout; the product there is one that takes any price | A price can change on `/admin/sponsors` without a second product. Dodo has such a price in USD, EUR and GBP only |
 | Before a checkout opens, Dodo is asked what it will charge, and a price that is not ours opens none | A product set up in another way would take the wrong sum |
 | A payment counts only when it is of a checkout that we opened and stored, and once | An event can come twice, and another product's payment is none of ours |
-| Every change of the slot locks the one row of the settings first | Two payments at once are taken one after the other, and the second sees what the first did |
-| A secured week takes the place of a sign that is not secured. Those that wait keep their order and move later | It is what a secured week is for, and the page says so beside the other prices |
+| Every change of the signs locks the one row of the settings first | Two payments at once are taken one after the other, and the second sees what the first did |
+| There are three places (`sponsor.Seats`, 2026-12-26), and an order keeps the one it starts in (`sponsor_orders.seat`). An order starts in the first place that is free for all of its days, at once if one is | More would fill the picture. A refund, a dark sign or one that is taken down touches nobody in another place |
+| One website has one place at a time: what is bought again starts after what is paid for already, and no later change of dates puts two of its signs on the same days | Else one company could have all three, and somebody who renews early would pay twice for the same days |
+| When a place comes free, a secured week that waits goes there on its date, and the sign that was to end for it stays | Nobody makes room while there is some |
+| A secured week replaces nobody while a place is free. With all three taken or booked it is the sign with the least time left that isn't secured. Those that wait get a later date, or another place where that is sooner. While all three are secured the next one waits for the first of them | It is what a secured week is for, and the page says so beside the prices. The one with the least time left loses the least, and gets that back |
+| Of places that are free at the same time, and would cost nobody anything else, an order takes the one that stood empty for the shortest time | A longer gap stays whole, so that somebody else can use it |
+| A sign can be cut short a second time, so one payment can be owed back in several parts for one reason. What is owed is counted under the lock of the settings, less what is owed already. A part that waited for the later day is due with the earlier one | Each day is paid back once, when the sign goes dark |
+| A date can be more than 30 days after its payment, where Dodo takes no refund any more. The pages and emails say that such money is paid back another way | No limit on how far ahead one buys would hold for a sign whose date a secured week moves |
+| A narrow picture has one place for a sponsor. The signs that are up take turns there, 10 seconds each, and the first of them is picked at random for each visit. With reduced motion that pick stays | Five logos fit there, and four stay with the services. Each sponsor gets the same share, and `/sponsor` says so before anybody pays |
 | Days that come free (before a date a secured week moved, or of a sign taken down) go to whoever pays next and fits there. Nobody who waits is moved up | A later date is already what they were told. The rules say a later buyer can get those days |
 | A day that has begun counts as unused, and tax is paid back with it | In doubt the sponsor gets the money |
 | Money that is owed goes back by itself within minutes, once. A refund that Dodo took and can no longer be found there waits for an operator. One with no answer from Dodo is looked up there before another is made; one that surely was not sent is tried again five times, then an operator hears of it | Two refunds cannot be taken back, and nobody should wait for one |

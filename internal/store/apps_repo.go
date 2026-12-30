@@ -13,9 +13,11 @@ type AppGrant struct {
 	TeamID uint64
 	// Client is the SHA-256 of the app's client ID, Name what the app calls
 	// itself, and Host where it was sent back to.
-	Client    string
-	Name      string
-	Host      string
+	Client string
+	Name   string
+	Host   string
+	// Scope is what the person allowed, in words with a space between.
+	Scope     string
 	CreatedAt time.Time
 	UsedAt    time.Time // zero if never used
 }
@@ -46,6 +48,8 @@ type AppCaller struct {
 	Grant AppGrant
 	Email string
 	Name  string
+	// Unclaimed: an agent opened the account, and nobody has taken it over.
+	Unclaimed bool
 }
 
 // CreateAppGrant stores a connection with its first token, and keeps the
@@ -53,8 +57,8 @@ type AppCaller struct {
 // again does not pile up. A connection whose token could not be stored is
 // swept like any other with none left.
 func (s *Store) CreateAppGrant(ctx context.Context, g AppGrant, t AppToken, keep int, now time.Time) (uint64, error) {
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO app_grants (user_id, team_id, client, name, host, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		g.UserID, g.TeamID, g.Client, g.Name, g.Host, T(now))
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO app_grants (user_id, team_id, client, name, host, scope, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		g.UserID, g.TeamID, g.Client, g.Name, g.Host, g.Scope, T(now))
 	if err != nil {
 		return 0, err
 	}
@@ -103,15 +107,27 @@ func (s *Store) AppTokenByHash(ctx context.Context, hash string, now time.Time) 
 
 	ok, err := found(s.DB.QueryRowContext(ctx,
 		`SELECT t.hash, t.grant_id, t.kind, t.redirect, t.challenge, t.expires_at, t.spent_at,
-			g.id, g.user_id, g.team_id, g.client, g.name, g.host, g.created_at, g.used_at, u.email, u.name
+			g.id, g.user_id, g.team_id, g.client, g.name, g.host, g.scope, g.created_at, g.used_at, u.email, u.name,
+			EXISTS (SELECT 1 FROM agent_accounts a WHERE a.team_id = g.team_id AND a.claimed_at IS NULL)
 		 FROM app_tokens t JOIN app_grants g ON g.id = t.grant_id JOIN users u ON u.id = g.user_id
 		 WHERE t.hash = ? AND t.expires_at > ?`, hash, T(now)).Scan(
 		&c.Token.Hash, &c.Token.GrantID, &c.Token.Kind, &c.Token.Redirect, &c.Token.Challenge, &expires, &spent,
-		&c.Grant.ID, &c.Grant.UserID, &c.Grant.TeamID, &c.Grant.Client, &c.Grant.Name, &c.Grant.Host, &created, &used, &c.Email, &c.Name))
+		&c.Grant.ID, &c.Grant.UserID, &c.Grant.TeamID, &c.Grant.Client, &c.Grant.Name, &c.Grant.Host, &c.Grant.Scope, &created, &used, &c.Email, &c.Name, &c.Unclaimed))
 
 	c.Token.ExpiresAt, c.Token.SpentAt, c.Grant.CreatedAt, c.Grant.UsedAt = expires.Time, spent.Time, created.Time, used.Time
 
 	return c, ok, err
+}
+
+// AppTokenEnded is whose token this was, and what the person allowed, once it
+// ran out while its connection stands. SweepApps keeps such a token for those
+// who may give Pro for free and drops it for everybody else.
+func (s *Store) AppTokenEnded(ctx context.Context, hash string, now time.Time) (email, scope string, ok bool, err error) {
+	ok, err = found(s.DB.QueryRowContext(ctx,
+		`SELECT u.email, g.scope FROM app_tokens t JOIN app_grants g ON g.id = t.grant_id JOIN users u ON u.id = g.user_id
+		 WHERE t.hash = ? AND t.kind = 'access' AND t.expires_at <= ?`, hash, T(now)).Scan(&email, &scope))
+
+	return email, scope, ok, err
 }
 
 // SpendAppToken marks a code or a refresh token used. The UPDATE is the
@@ -132,7 +148,7 @@ func (s *Store) TouchAppGrant(ctx context.Context, id uint64, now time.Time) err
 // first. They are the person's own: a team's owner does not see them.
 func (s *Store) AppGrants(ctx context.Context, userID uint64, now time.Time) ([]AppGrant, error) {
 	rows, err := s.DB.QueryContext(ctx,
-		`SELECT id, user_id, team_id, client, name, host, created_at, used_at FROM app_grants g
+		`SELECT id, user_id, team_id, client, name, host, scope, created_at, used_at FROM app_grants g
 		 WHERE user_id = ? AND EXISTS (SELECT 1 FROM app_tokens t WHERE t.grant_id = g.id AND t.kind <> 'code' AND t.spent_at IS NULL AND t.expires_at > ?)
 		 ORDER BY id DESC`, userID, T(now))
 	if err != nil {
@@ -148,7 +164,7 @@ func (s *Store) AppGrants(ctx context.Context, userID uint64, now time.Time) ([]
 			created, used Time
 		)
 
-		if err := rows.Scan(&g.ID, &g.UserID, &g.TeamID, &g.Client, &g.Name, &g.Host, &created, &used); err != nil {
+		if err := rows.Scan(&g.ID, &g.UserID, &g.TeamID, &g.Client, &g.Name, &g.Host, &g.Scope, &created, &used); err != nil {
 			return nil, err
 		}
 
@@ -166,9 +182,14 @@ func (s *Store) DeleteAppGrant(ctx context.Context, userID, id uint64) (bool, er
 }
 
 // SweepApps is system: it drops tokens that expired, and connections that
-// have none left.
+// have none left. Where the person allowed free_pro the last access tokens are
+// kept a month longer: they open nothing, and tell an app that asks with one
+// to renew it (AppTokenEnded).
 func (s *Store) SweepApps(ctx context.Context, now time.Time) error {
-	if _, err := s.DB.ExecContext(ctx, `DELETE FROM app_tokens WHERE expires_at <= ?`, T(now)); err != nil {
+	if _, err := s.DB.ExecContext(ctx,
+		`DELETE t FROM app_tokens t JOIN app_grants g ON g.id = t.grant_id
+		 WHERE t.expires_at <= ? AND (t.kind <> 'access' OR t.expires_at <= ? OR FIND_IN_SET('free_pro', REPLACE(g.scope, ' ', ',')) = 0)`,
+		T(now), T(now.AddDate(0, -1, 0))); err != nil {
 		return err
 	}
 

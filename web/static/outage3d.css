@@ -11,13 +11,13 @@
   color: var(--o3d-text); background: var(--o3d-panel); font: 400 15px/1.5 var(--o3d-body); border-radius: 16px; overflow: clip;
 }
 .o3d[data-theme="light"] {
-  --o3d-bg0: #ffffff; --o3d-bg1: #e3ecea; --o3d-deep: #17262a; --o3d-slab: rgba(120, 150, 143, .3);
-  --o3d-line: #2f6b5e; --o3d-hot: #123b32; --o3d-veil: .34; --o3d-glow: .1; --o3d-dim: .34;
-  --o3d-ok: #2e8b61; --o3d-warn: #b57510; --o3d-part: #cf6a2b; --o3d-bad: #c23232; --o3d-none: #6b7a77;
-  --o3d-shade: #17262a; --o3d-text: #17262a; --o3d-text2: #4d5f5c; --o3d-halo: rgba(247, 251, 250, .9);
-  --o3d-tagbg: #b33a3a; --o3d-top: .35 .45 .62; --o3d-tint: #6d9fb8 #6f9f92 #85a27c #9aa564; --o3d-pool: .12; --o3d-mirror: .12;
-  --o3d-panel: #fafcfb; --o3d-edge: #d9e3e0; --o3d-raise: #eef3f1; --o3d-raise2: #ddebe6; --o3d-link: #1e4a40; --o3d-badtext: #9c2b2b;
-  box-shadow: 0 0 0 1px #d9e3e0;
+  --o3d-bg0: #ffffff; --o3d-bg1: #eff1f2; --o3d-deep: #17191c; --o3d-slab: rgba(130, 138, 145, .26);
+  --o3d-line: #5b646c; --o3d-hot: #14171a; --o3d-veil: .34; --o3d-glow: .1; --o3d-dim: .34;
+  --o3d-ok: #2e8b61; --o3d-warn: #b57510; --o3d-part: #cf6a2b; --o3d-bad: #c23232; --o3d-none: #868c92;
+  --o3d-shade: #17191c; --o3d-text: #17191c; --o3d-text2: #5b6167; --o3d-halo: rgba(250, 251, 251, .92);
+  --o3d-tagbg: #b33a3a; --o3d-top: .35 .45 .62; --o3d-tint: #7f97a8 #8a939b #948f9f #a39d8b; --o3d-pool: .12; --o3d-mirror: .12;
+  --o3d-panel: #ffffff; --o3d-edge: #e6e8ea; --o3d-raise: #f5f6f7; --o3d-raise2: #eceef0; --o3d-link: #14171a; --o3d-badtext: #9c2b2b;
+  box-shadow: 0 0 0 1px #e6e8ea;
 }
 .o3d *, .o3d *::before { box-sizing: border-box; }
 .o3d [hidden] { display: none !important; }
@@ -136,8 +136,8 @@
    section's before it marks it as mounted. */
 .o3d:not(.o3d-on) { border-radius: 0; background: none; color: inherit; font: inherit; overflow: visible; }
 .o3d:not(.o3d-on) > * {
-  --o3d-panel: #fafcfb; --o3d-edge: #d9e3e0; --o3d-raise: #eef3f1; --o3d-raise2: #ddebe6; --o3d-link: #1e4a40;
-  --o3d-text: #17262a; --o3d-text2: #4d5f5c; color: var(--o3d-text);
+  --o3d-panel: #ffffff; --o3d-edge: #e6e8ea; --o3d-raise: #f5f6f7; --o3d-raise2: #eceef0; --o3d-link: #14171a;
+  --o3d-text: #17191c; --o3d-text2: #5b6167; color: var(--o3d-text);
 }
 .o3d:not(.o3d-on) [data-rest] { display: grid; gap: 24px; }
 

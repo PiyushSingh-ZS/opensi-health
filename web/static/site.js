@@ -28,16 +28,35 @@ document.addEventListener('htmx:beforeSwap', function (e) {
   var t = e.detail && e.detail.target;
   if (!t || !t.querySelectorAll) return;
   kept = { open: [], typed: {} };
-  t.querySelectorAll('details[id]').forEach(function (d) { if (d.open) kept.open.push(d.id); });
+  /* A fold has no id of its own: its section has one. */
+  t.querySelectorAll('details[id], .fold[id] > details').forEach(function (d) { if (d.open) kept.open.push(d.id ? '#' + d.id : '#' + d.parentElement.id + ' > details'); });
   t.querySelectorAll('input[id]').forEach(function (i) { if (i.type !== 'hidden' && i.value) kept.typed[i.id] = i.value; });
 });
 document.addEventListener('htmx:afterSwap', function () {
   document.querySelectorAll('[data-script]').forEach(function (e) { e.hidden = false; });
   if (!kept) return;
-  kept.open.forEach(function (id) { var d = document.getElementById(id); if (d && d.tagName === 'DETAILS') d.open = true; });
+  kept.open.forEach(function (at) { var d = document.querySelector(at); if (d && d.tagName === 'DETAILS') d.open = true; });
   Object.keys(kept.typed).forEach(function (id) { var i = document.getElementById(id); if (i && i.tagName === 'INPUT' && !i.value) i.value = kept.typed[id]; });
   kept = null;
 });
+
+/* Somebody is here: they moved, scrolled, touched or typed. That is told to
+   our own server once for each page, and nothing else is: it counts visits by
+   people (/privacy#usage). A browser driven by a program says so and
+   tells nothing, and neither does a page where a password is typed. Pressing
+   or turning the city is told as well: that asks nothing of the server. */
+(function () {
+  if (navigator.webdriver || !window.fetch || /^\/(human|admin)(\/|$)/.test(location.pathname) || document.querySelector('input[type=password]')) return;
+  var on = ['pointermove', 'pointerdown', 'touchstart', 'keydown', 'wheel'], city = document.getElementById('city');
+  function tell(what) { fetch('/here', { method: 'POST', body: what, keepalive: true }).catch(function () {}); }
+  function here(e) {
+    if (!e.isTrusted) return;
+    on.forEach(function (n) { document.removeEventListener(n, here, true); });
+    tell('');
+  }
+  on.forEach(function (n) { document.addEventListener(n, here, { capture: true, passive: true }); });
+  if (city && location.pathname === '/') city.addEventListener('pointerdown', function () { tell('city'); }, { once: true });
+})();
 
 /* A tooltip stays whole: inside the window, under the header, and inside any
    box around it that cuts what leaves it. The stylesheet centres it above its
@@ -308,12 +327,25 @@ document.querySelectorAll('.combo').forEach(function (box) {
       bulk.classList.toggle('idle', scope.disabled && !n);
     }
     page.hidden = false;
-    page.addEventListener('change', function () {
+    /* The bar opens over the list: the rows stay where they are, so that a
+       second quick press meets the box it was meant for. */
+    function still(box) {
+      var at = box.getBoundingClientRect().top;
       scope.disabled = true;
-      boxes.forEach(function (b) { b.checked = page.checked; });
       show();
+      window.scrollBy({ top: box.getBoundingClientRect().top - at, behavior: 'instant' });
+    }
+    /* With data-whole the box takes everything there is, not only the rows
+       shown: one tick is "all of them". */
+    page.addEventListener('change', function () {
+      boxes.forEach(function (b) { b.checked = page.checked; });
+      still(page);
+      if (page.checked && page.hasAttribute('data-whole') && total > boxes.length) {
+        scope.disabled = false;
+        show();
+      }
     });
-    boxes.forEach(function (b) { b.addEventListener('change', function () { scope.disabled = true; show(); }); });
+    boxes.forEach(function (b) { b.addEventListener('change', function () { still(b); }); });
     /* Enter on a box sends nothing: the ticks stay. */
     boxes.concat(page).forEach(function (b) {
       b.addEventListener('keydown', function (e) { if (e.key === 'Enter') e.preventDefault(); });

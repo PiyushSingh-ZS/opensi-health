@@ -18,18 +18,20 @@ import (
 type fakeRepo struct {
 	mu sync.Mutex
 
-	nextID   uint64
-	users    map[uint64]store.User
-	teams    map[uint64]store.Team
-	members  []fakeMember
-	sessions map[string]store.SessionRow
-	links    map[string]*fakeLink
-	events   map[string]bool
-	subs     map[uint64]store.Subscription
-	keys     map[uint64]*fakeKey
-	usage    map[usageKey]int64
-	targets  map[uint64]*store.PrivateTarget
-	news     map[string]*fakeNews
+	nextID                   uint64
+	places                   *int  // what an operator set as the places of free Pro
+	placesErr, placesReadErr error // of writing and reading it
+	users                    map[uint64]store.User
+	teams                    map[uint64]store.Team
+	members                  []fakeMember
+	sessions                 map[string]store.SessionRow
+	links                    map[string]*fakeLink
+	events                   map[string]bool
+	subs                     map[uint64]store.Subscription
+	keys                     map[uint64]*fakeKey
+	usage                    map[usageKey]int64
+	targets                  map[uint64]*store.PrivateTarget
+	news                     map[string]*fakeNews
 	// launch holds the waitlist and the weekly email's send record
 	// (launch_fake_test.go).
 	launch fakeLaunch
@@ -39,15 +41,19 @@ type fakeRepo struct {
 	alerts  *fakeAlerts
 	// app is the apps people connected (apps_fake_test.go).
 	app         fakeApps
+	agent       fakeAgents // agent_fake_test.go
 	serviceUses map[uint64][]uint32
 	// free is the Pros given for free (freepro_fake_test.go), and seen the
 	// people who have signed in.
 	free    []*store.FreePro
 	offers  []*store.Offer
-	written fakeWritten                // write_fake_test.go
-	floor   [2]int                     // the least that Pro is sold for, a month and a year
-	sold    map[string]store.SoldPrice // by the subscription
-	seen    map[uint64]bool
+	written fakeWritten // write_fake_test.go
+	pay     []string    // addresses whose account pays, for FreeProHopes
+	// giveFails is what GiveFreePros answers with, once it is set.
+	giveFails error
+	floor     [2]int                     // the least that Pro is sold for, a month and a year
+	sold      map[string]store.SoldPrice // by the subscription
+	seen      map[uint64]bool
 
 	passwords fakePasswords
 	passkeys  map[string]store.Passkey
@@ -230,6 +236,7 @@ func (f *fakeRepo) Memberships(_ context.Context, userID uint64) ([]store.Member
 			t := f.teams[m.team]
 			out = append(out, store.Membership{
 				TeamID: m.team, Name: t.Name, Plan: t.Plan, Role: m.role, JoinedAt: m.at, Seat: f.seat(m.team, userID),
+				Taken: f.agentRows().rows[m.team] != nil,
 			})
 		}
 	}

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 )
@@ -67,8 +68,8 @@ func TestMatchingRules(t *testing.T) {
 
 	m.ExpectQuery(`WHERE r\.service_id = \? AND r\.enabled = 1 AND r\.kind = \? AND r\.min_severity <= \?`).
 		WithArgs(uint32(7), RuleStatus, uint8(4)).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "team_id", "plan", "position", "channel_ids", "guest"}).
-			AddRow(11, 2, "free", 4, nil, 1).AddRow(12, 3, "pro", 1, []byte("[5, 6]"), 0))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "team_id", "plan", "position", "channel_ids", "guest", "agent"}).
+			AddRow(11, 2, "free", 4, nil, 1, 0).AddRow(12, 3, "pro", 1, []byte("[5, 6]"), 0, 0))
 
 	got, err := s.MatchingRules(context.Background(), 7, RuleStatus, 4)
 	if err != nil || len(got) != 2 {
@@ -250,8 +251,8 @@ func TestMatchingRulesAndEnabledChannelsFailures(t *testing.T) {
 	// No rule matches: an empty answer, not an error.
 	s, m := mock(t)
 	// The position is counted up to the first rule of the rule's service.
-	m.ExpectQuery(`r\.id, r\.team_id, t\.plan,\s+\(SELECT COUNT\(DISTINCT o\.service_id\) FROM alert_rules o WHERE o\.team_id = r\.team_id AND o\.id <=\s+`+
-		`\(SELECT MIN\(f\.id\) FROM alert_rules f WHERE f\.team_id = r\.team_id AND f\.service_id = r\.service_id\)\),\s+r\.channel_ids, t\.owner_id IS NULL`).
+	m.ExpectQuery(`r\.id, r\.team_id, t\.plan,\s+\(SELECT COUNT\(DISTINCT o\.service_id\) FROM alert_rules o WHERE o\.team_id = r\.team_id AND o\.enabled = 1 AND o\.id <=\s+`+
+		`\(SELECT MIN\(f\.id\) FROM alert_rules f WHERE f\.team_id = r\.team_id AND f\.service_id = r\.service_id AND f\.enabled = 1\)\),\s+r\.channel_ids, t\.owner_id IS NULL`).
 		WithArgs(uint32(7), RuleDrift, uint8(4)).WillReturnRows(sqlmock.NewRows([]string{"id", "team_id", "plan", "position", "channel_ids", "guest"}))
 
 	if got, err := s.MatchingRules(ctx, 7, RuleDrift, 4); err != nil || len(got) != 0 {
@@ -412,21 +413,21 @@ func TestFinishDeliveryBoundaries(t *testing.T) {
 func TestToldOfIncident(t *testing.T) {
 	ctx := context.Background()
 	query := `SELECT channel_id, event FROM alert_deliveries\s+WHERE team_id = \? AND incident_id = \? AND event IN \('opened', 'updated', 'resolved', 'ongoing'\) ` +
-		`AND status NOT IN \(\?, \?, \?\)\s+ORDER BY id DESC`
+		`AND status NOT IN \(\?, \?, \?, \?\)\s+AND \(status <> \? OR created_at >= \?\)\s+ORDER BY id DESC`
 
 	s, m := mock(t)
-	m.ExpectQuery(query).WithArgs(uint64(2), uint64(5), DeliveryFailed, DeliveryCapped, DeliveryLeft).
+	m.ExpectQuery(query).WithArgs(uint64(2), uint64(5), DeliveryFailed, DeliveryCapped, DeliveryLeft, DeliveryPaused, DeliveryPending, sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"channel_id", "event"}).
 			AddRow(11, "updated").AddRow(12, "resolved").AddRow(11, "opened").AddRow(12, "opened").AddRow(13, "ongoing"))
 
-	if got, err := s.ToldOfIncident(ctx, 2, 5); err != nil || !slices.Equal(got, []uint64{11, 13}) {
+	if got, err := s.ToldOfIncident(ctx, 2, 5, time.Time{}); err != nil || !slices.Equal(got, []uint64{11, 13}) {
 		t.Errorf("told = %v, %v; want 11 and 13", got, err)
 	}
 
 	s, m = mock(t)
 	m.ExpectQuery(query).WillReturnError(errors.New("down"))
 
-	if _, err := s.ToldOfIncident(ctx, 2, 5); err == nil {
+	if _, err := s.ToldOfIncident(ctx, 2, 5, time.Time{}); err == nil {
 		t.Error("a failed read says that nobody was told")
 	}
 }

@@ -13,7 +13,7 @@ const home = "/app"
 
 // returnTo is the pages a sign-in may come back to: the app, the admin
 // pages, and the public pages a visitor starts a sign-in from.
-var returnTo = []string{home, "/admin", "/status", "/pricing", "/waitlist", consentPath}
+var returnTo = []string{home, "/admin", "/status", "/pricing", "/waitlist", consentPath, claimPath}
 
 // SafeNext is next if it is one of the returnTo pages on this site, and ""
 // otherwise. It is the only check between a query string and a redirect, so
@@ -24,7 +24,7 @@ func SafeNext(next string) string {
 		return ""
 	}
 
-	known := false
+	known := next == "/human"
 
 	for _, p := range returnTo {
 		if next == p || strings.HasPrefix(next, p+"/") || strings.HasPrefix(next, p+"?") {

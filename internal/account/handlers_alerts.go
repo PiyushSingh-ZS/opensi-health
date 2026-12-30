@@ -38,13 +38,15 @@ func sendToView(chans []store.AlertChannel, ids []uint64) sendTo {
 	v := sendTo{All: ids == nil}
 
 	for _, c := range chans {
-		p := pickChannel{ID: c.ID, Name: ChannelName(c), Hint: c.Target, On: slices.Contains(ids, c.ID)}
+		p := pickChannel{ID: c.ID, Name: pausedName(c), Hint: c.Target, On: slices.Contains(ids, c.ID)}
 		if c.Name != "" {
 			p.Hint = ChannelLabel(c.Kind, c.Target) + ", " + c.Target
 		}
 
 		if c.Left {
 			p.Hint += ", left the team"
+		} else if !c.Enabled {
+			p.Hint += ", paused"
 		}
 
 		v.Channels = append(v.Channels, p)
@@ -78,6 +80,11 @@ type editAlert struct {
 	Kind       string
 	Severities []option
 	To         sendTo
+	Paused     bool
+	// NoMajor is said beside the choice: see NoMajorNote.
+	NoMajor bool
+	// AllOut likewise: see AllOutNote.
+	AllOut bool
 }
 
 // alertEditor fills the panel for the alert the address or the form names,
@@ -97,8 +104,8 @@ func alertEditor(id uint64, views []alertView, rules []store.AlertRule, chans []
 		sev, ids = status.Parse(form.Get("min_severity")), channelsOf(form)
 	}
 
-	e := &editAlert{ID: id, Service: views[view].Service, Kind: rules[at].Kind, To: sendToView(chans, ids)}
-	e.Severities = severities(sev)
+	e := &editAlert{ID: id, Service: views[view].Service, Kind: rules[at].Kind, To: sendToView(chans, ids), Paused: !rules[at].Enabled}
+	e.Severities, e.NoMajor, e.AllOut = severities(sev), views[view].NoMajor, views[view].AllOut
 
 	return e
 }
@@ -258,9 +265,19 @@ func sentResult(s *Session, a store.SentAlert, now time.Time) (text, pill string
 	case store.DeliveryFailed:
 		return "Failed", "pill-major"
 	case store.DeliveryCapped:
+		if a.Error == store.CappedKept {
+			return "Not sent: " + strings.ToLower(keptEmails[:1]) + strings.TrimSuffix(keptEmails[1:], "."), "pill-degraded"
+		}
+
+		if a.Error == store.CappedPaid {
+			return "Not sent: " + strings.ToLower(paidEmails[:1]) + paidEmails[1:] + " " + strings.TrimSuffix(otherWays, "."), "pill-degraded"
+		}
+
 		return "Not sent: over the day’s email limit", "pill-degraded"
 	case store.DeliveryLeft:
 		return "Not sent: this person left the team", "pill-degraded"
+	case store.DeliveryPaused:
+		return "Not sent: paused", "pill-degraded"
 	}
 
 	if now.Sub(a.CreatedAt) > sendingFor {
@@ -269,6 +286,16 @@ func sentResult(s *Session, a store.SentAlert, now time.Time) (text, pill string
 
 	return "Sending", "pill-nodata"
 }
+
+// keptEmails is why an update was not emailed while emails were left.
+const keptEmails = "The day’s last emails are kept for new and resolved incidents."
+
+// paidEmails is the same for an alert to a team that has Pro for free. What
+// follows the full stop is what it can do.
+const (
+	paidEmails = "The day’s last emails are kept for accounts that pay."
+	otherWays  = "Alerts to Slack, Discord, Google Chat and webhooks have no such limit."
+)
 
 // sentQuery is what the address of the history asks for.
 type sentQuery struct {

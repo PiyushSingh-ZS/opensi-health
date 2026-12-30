@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/opensi-health/opensi-health/internal/catalog"
 	"github.com/opensi-health/opensi-health/internal/engine"
 	"github.com/opensi-health/opensi-health/internal/incident"
+	"github.com/opensi-health/opensi-health/internal/status"
 	"github.com/opensi-health/opensi-health/internal/web"
 )
 
@@ -55,14 +57,15 @@ var tools = []tool{
 	{
 		Name:  "list_services",
 		Title: "List services and their status",
-		Description: "Every model API, gateway, inference platform and app OpenSI Health watches, each with its status right now " +
+		Description: "Every model API, gateway, inference platform and app OpenSI Health watches, and the other big services (category other), each with its status right now " +
 			"and where that status comes from (official status page, our own checks, or both). " +
-			"Set problems_only to see only what is degraded or down.",
+			"A row with no answer and no link is one whose official status page reports no problem, unless the list says that it shortened rows. " +
+			"Set problems_only to see only what is degraded or down. The whole list is long: for one service call get_status, which takes a name.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"problems_only": map[string]any{"type": "boolean", "description": "Only services that are degraded or have an outage."},
-				categoryParam:   map[string]any{"type": "string", "enum": categories(), "description": "Only services of this kind."},
+				categoryParam:   map[string]any{"type": "string", "enum": categories(), "description": categoryWords()},
 			},
 			"additionalProperties": false,
 		},
@@ -73,7 +76,7 @@ var tools = []tool{
 		Title: "Is this service down?",
 		Description: "Is a service down right now? Give its slug or name, for example anthropic, claude, openai, chatgpt, openrouter or cursor. " +
 			"Returns the answer, what the official status page says, what our own checks found, whether the two agree, " +
-			"and any open incident. Call this before blaming your own code for a provider error.",
+			"and any open incident (its severity is its worst level). Call this before blaming your own code for a provider error.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -88,7 +91,9 @@ var tools = []tool{
 		Name:  "get_incidents",
 		Title: "Recent incidents",
 		Description: "Outages and slowdowns, the latest start first: open ones and those first seen since a time, up to 90 days back. " +
-			"Each says when it started and ended and whether it came from the official status page or from our own checks.",
+			"Each says when it started and ended and whether it came from the official status page or from our own checks. " +
+			"Of an incident, severity is its worst level. level is how the pages say it: the level now while it is open " +
+			"and shows a problem, else its worst, or that the provider marks it minor.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -103,9 +108,9 @@ var tools = []tool{
 	{
 		Name:  "get_impact",
 		Title: "Who uses a provider",
-		Description: "Which services use or can use a provider, such as aws, cloudflare or anthropic, each by a published quote with its source; " +
-			"which of them have trouble now; and which say on their own status page that the provider caused it. " +
-			"Using a provider does not mean a service fails with it.",
+		Description: "Which services use or can use a provider, such as aws, cloudflare or anthropic, each by a published quote with its source, " +
+			"and which of them say on their own status page that the provider caused a problem of theirs now. " +
+			"Using a provider does not mean a service fails with it: call get_status for how one is doing.",
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -123,6 +128,16 @@ var handlers = map[string]func(*Server, json.RawMessage) toolResult{
 	"get_status":    (*Server).getStatus,
 	"get_incidents": (*Server).getIncidents,
 	"get_impact":    (*Server).getImpact,
+}
+
+// categoryWords says what each category holds, in the words of the site.
+func categoryWords() string {
+	out := make([]string, 0, len(catalog.Categories))
+	for _, c := range catalog.Categories {
+		out = append(out, string(c)+" ("+c.Plural()+")")
+	}
+
+	return "Only services of this kind: " + strings.Join(out, ", ") + "."
 }
 
 func categories() []string {
@@ -152,6 +167,18 @@ func text(t string, structured any) toolResult {
 	return toolResult{Content: []content{{"text", t}}, Structured: structured}
 }
 
+// answerKey is where structured content carries what the text says in
+// sentences. Some apps, Claude among them, show the model the structured
+// content alone: what is said only in the text is said to nobody there.
+const answerKey = "answer"
+
+// told is a short answer whose whole text is in the structured content too.
+func told(t string, data map[string]any) toolResult {
+	data[answerKey] = strings.TrimSpace(t)
+
+	return text(t, data)
+}
+
 // toolError is an error the agent reads and can act on; it is not a protocol
 // error.
 func toolError(msg string) toolResult {
@@ -166,7 +193,14 @@ func args(raw json.RawMessage, into any) error {
 	dec := json.NewDecoder(strings.NewReader(string(raw)))
 	dec.DisallowUnknownFields()
 
-	return dec.Decode(into)
+	err := dec.Decode(into)
+	if err != nil {
+		if _, field, ok := strings.Cut(err.Error(), "unknown field "); ok {
+			return errors.New("there is no " + field)
+		}
+	}
+
+	return err
 }
 
 // Signal is one signal of a service in structured content.
@@ -206,6 +240,8 @@ type ServiceOut struct {
 	LongRunningAll []IncidentOut `json:"long_running_events,omitempty"`
 	URL            string        `json:"url"`
 	Sample         bool          `json:"sample_data,omitempty"`
+	// Read says when the reading behind the answer was taken, in the list.
+	Read string `json:"read,omitempty"`
 }
 
 // IncidentOut is an incident as the tools return it.
@@ -214,8 +250,13 @@ type IncidentOut struct {
 	Service  string `json:"service"`
 	Name     string `json:"name"`
 	Severity string `json:"severity"`
+	// Level is the level in words, as the pages say it.
+	Level string `json:"level"`
 	// SeverityNow is the level now of an open incident; Severity is its worst.
 	SeverityNow string `json:"severity_now,omitempty"`
+	// Recovering marks an open incident that shows no problem now: it has no
+	// level then.
+	Recovering bool `json:"recovering,omitempty"`
 	// VendorMinor marks an incident the provider itself marks minor.
 	VendorMinor bool `json:"vendor_minor,omitempty"`
 	Open        bool `json:"open"`
@@ -247,7 +288,8 @@ func find(snap *engine.Snapshot, name string) (*engine.Service, string) {
 	q := strings.TrimSpace(name)
 	key := strings.Join(strings.Fields(strings.ToLower(q)), "-")
 
-	for _, k := range []string{q, key} {
+	// An app is asked about by its address too: "claude.ai" is claude-ai.
+	for _, k := range []string{q, key, strings.ReplaceAll(key, ".", "-")} {
 		if v := snap.Service(k); v != nil {
 			return v, k
 		}
@@ -267,6 +309,64 @@ func find(snap *engine.Snapshot, name string) (*engine.Service, string) {
 	}
 
 	return nil, ""
+}
+
+// catalogued is a service we know by this name and hold nothing of, such as in
+// the first minute after a start.
+func catalogued(snap *engine.Snapshot, name string) *catalog.Service {
+	c, q := snap.Catalog(), strings.TrimSpace(name)
+	if c == nil {
+		return nil
+	}
+
+	if def := c.Resolve(strings.ToLower(q)); def != nil {
+		return def
+	}
+
+	for _, def := range c.Services {
+		if strings.EqualFold(def.Name, q) || strings.EqualFold(def.ShortName(), q) {
+			return def
+		}
+	}
+
+	return nil
+}
+
+// notWatched answers a name we do not know. A likely slip of the keys is
+// offered, never answered for: the status of another service would be wrong.
+func notWatched(snap *engine.Snapshot, name string) toolResult {
+	msg := "OpenSI Health does not watch a service called " + strings.TrimSpace(name)
+
+	if def := catalogued(snap, name); def != nil {
+		return toolError("OpenSI Health has no reading of " + def.Name + " yet, so it can’t say how it is doing.")
+	}
+
+	if near := web.NearName(snap, name); near != "" {
+		return toolError(msg + ". Did you mean " + near + "? If so, call again with that name.")
+	}
+
+	return toolError(msg + ", so it can’t say how it is doing. list_services has every service it watches.")
+}
+
+// quiet is a service of the list with nothing to say but that its official
+// page reports no problem. The list says that once for all of them.
+type quiet struct {
+	Slug     string `json:"slug"`
+	Name     string `json:"name"`
+	Category string `json:"category"`
+	Status   string `json:"status"`
+}
+
+// row is a service in the list's structured content: in full unless its answer
+// is the plain one. Whatever an answer adds, such as the one region or the one
+// product the page is about, keeps the row full, and so does an open incident.
+func row(snap *engine.Snapshot, v *engine.Service, o ServiceOut) any {
+	if v.Status == status.Operational && v.Source == engine.SourceOfficial && web.NothingElse(snap, v) && o.Covers == "" && o.LongRunning == nil &&
+		o.Answer == o.Name+"’s status page reports no problem" {
+		return quiet{o.Slug, o.Name, o.Category, o.Status}
+	}
+
+	return o
 }
 
 func (s *Server) serviceOut(snap *engine.Snapshot, v *engine.Service, asked string, full bool) ServiceOut {
@@ -291,6 +391,8 @@ func (s *Server) serviceOut(snap *engine.Snapshot, v *engine.Service, asked stri
 		out.Name, out.Status = r.Name, r.Status.Slug()
 	}
 
+	v = web.Asked(v, asked)
+
 	if v.LongRunning != nil {
 		out.LongRunning = ptr(s.incidentOut(snap, v.LongRunning, now))
 	}
@@ -299,6 +401,11 @@ func (s *Server) serviceOut(snap *engine.Snapshot, v *engine.Service, asked stri
 		for _, inc := range v.LongEvents {
 			out.LongRunningAll = append(out.LongRunningAll, s.incidentOut(snap, inc, now))
 		}
+	}
+
+	// A page may show no problem while its incident is still open.
+	if v.Open != nil {
+		out.Open = ptr(s.incidentOut(snap, v.Open, now))
 	}
 
 	// Of a service that is coming soon there is no source to name.
@@ -331,10 +438,6 @@ func (s *Server) serviceOut(snap *engine.Snapshot, v *engine.Service, asked stri
 		}
 	}
 
-	if v.Open != nil {
-		out.Open = ptr(s.incidentOut(snap, v.Open, now))
-	}
-
 	return out
 }
 
@@ -347,7 +450,7 @@ func (s *Server) incidentOut(snap *engine.Snapshot, inc *incident.Incident, now 
 	out := IncidentOut{
 		FirstSeenAt: inc.StartedAt, AlreadyOpen: inc.Detail.AlreadyOpen,
 		LongRunning: inc.Detail.LongRunning, LongRegions: inc.Detail.LongRegions,
-		ID: inc.ID, Service: inc.Service, Name: inc.ServiceName, Severity: inc.Severity.Slug(), Open: inc.Open(), VendorMinor: inc.Minor(),
+		ID: inc.ID, Service: inc.Service, Name: inc.ServiceName, Severity: inc.Severity.Slug(), Level: inc.LevelWord(), Open: inc.Open(), VendorMinor: inc.Minor(),
 		StartedAt: started, From: "our checks", Summary: web.Summary(inc, now),
 		URL: fmt.Sprintf("%s/incidents/%d", s.BaseURL, inc.ID), Sample: inc.Detail.Sample,
 	}
@@ -357,6 +460,8 @@ func (s *Server) incidentOut(snap *engine.Snapshot, inc *incident.Incident, now 
 			out.Name = def.Name
 		}
 	}
+
+	out.Recovering = inc.Recovering()
 
 	if level, ok := inc.LevelNow(); ok {
 		out.SeverityNow = level.Slug()
@@ -392,9 +497,12 @@ func (s *Server) listServices(raw json.RawMessage) toolResult {
 	snap := s.snapshot()
 
 	var (
-		b      strings.Builder
-		list   = []ServiceOut{}
+		rows   []listRow
+		plain  int
 		bad, n int
+		// Of those, the big services outside the subject, counted apart as
+		// the pages count them.
+		otherBad, others int
 	)
 
 	for _, v := range snap.Services {
@@ -404,8 +512,17 @@ func (s *Server) listServices(raw json.RawMessage) toolResult {
 
 		n++
 
+		other := v.Def.Category == catalog.CatOther
+		if other {
+			others++
+		}
+
 		if v.Status.Bad() {
 			bad++
+
+			if other {
+				otherBad++
+			}
 		}
 
 		if a.ProblemsOnly && !v.Status.Bad() {
@@ -413,13 +530,29 @@ func (s *Server) listServices(raw json.RawMessage) toolResult {
 		}
 
 		o := s.serviceOut(snap, v, "", false)
-		list = append(list, o)
+		o.Read = web.ReadAt(v)
+		lr := listRow{full: row(snap, v, o), slug: o.Slug, name: o.Name, status: o.Status}
+		if v.Status.Bad() {
+			lr.bad, lr.title = true, rowTitle(v)
+		}
+
+		level := v.Status.Label()
+
+		if _, ok := lr.full.(quiet); ok {
+			plain++
+
+			lr.quiet, lr.line = true, fmt.Sprintf("- %s (%s): %s\n", o.Name, o.Slug, level)
+			rows = append(rows, lr)
+
+			continue
+		}
+
 		also := ""
 		if v.LongRunning != nil {
 			also = " Also a long-running regional event, not counted as down."
 		}
 
-		read := web.ReadAt(v)
+		read := o.Read
 		if read != "" {
 			read = " (" + read + ")"
 		}
@@ -429,7 +562,8 @@ func (s *Server) listServices(raw json.RawMessage) toolResult {
 			covers = " " + covers
 		}
 
-		fmt.Fprintf(&b, "- %s (%s): %s%s.%s Source: %s.%s\n", o.Name, o.Slug, o.Answer, read, covers, o.CheckedBy, also)
+		lr.line = fmt.Sprintf("- %s (%s): %s%s.%s Source: %s.%s\n", o.Name, o.Slug, o.Answer, read, covers, o.CheckedBy, also)
+		rows = append(rows, lr)
 	}
 
 	verb := "have"
@@ -456,11 +590,21 @@ func (s *Server) listServices(raw json.RawMessage) toolResult {
 
 	head := fmt.Sprintf("%d of the %d services OpenSI Health watches%s %s a %sproblem right now.", bad, n, under, verb, wide)
 
+	// With both kinds in the list, each is counted by itself.
+	both := others > 0 && others < n
+	if both {
+		head = fmt.Sprintf("%d of the %d Super Intelligence services OpenSI Health watches %s a %sproblem right now, and %d of the %d other big services.",
+			bad-otherBad, n-others, pluralVerb(bad-otherBad), wide, otherBad, others)
+	}
+
 	switch {
 	case snap.MonitoringDegraded:
 		head = "Our own monitoring is running late, so we can’t tell right now. The official status pages still say what they say."
 	case a.ProblemsOnly && bad == 0:
 		head = "No service OpenSI Health watches" + under + " has a " + wide + "problem right now."
+		if both {
+			head = "No Super Intelligence service OpenSI Health watches has a " + wide + "problem right now, and none of the other big services."
+		}
 		if unread > 0 {
 			head = "No " + wide + "problem in what we could read" + under + "."
 		}
@@ -474,10 +618,123 @@ func (s *Server) listServices(raw json.RawMessage) toolResult {
 		head += " This instance shows sample data, not real readings."
 	}
 
-	return text(head+"\n\n"+b.String(), map[string]any{
-		"generated_at": snap.At, "monitoring_degraded": snap.MonitoringDegraded, "sample_data": snap.Sample,
-		"with_problems": bad, "services": list,
-	})
+	// Long, the list is cut off by the app that reads it: then first the rows
+	// with a problem are shortened, and if that is not enough every row that
+	// says more than that the page reports no problem. No service is left out.
+	for level := 0; ; level++ {
+		says := head
+
+		// Once rows that say more are shortened too, a row with only a name and
+		// the status operational says no such thing.
+		if plain > 0 && level < len(shortened)-1 {
+			says += "\nA service given with only its name and with the status operational has an official status page that reports no problem; get_status says when we read it, " +
+				"and its page here is " + s.BaseURL + "/status/ followed by its slug."
+		}
+
+		if level > 0 {
+			says += "\n" + strings.ReplaceAll(shortened[level], "{base}", s.BaseURL)
+		}
+
+		var lines strings.Builder
+
+		list := []any{}
+
+		for _, r := range rows {
+			full, line := r.at(level)
+			list = append(list, full)
+			lines.WriteString(line)
+		}
+
+		data := map[string]any{
+			answerKey: says, "watched": n, "generated_at": snap.At, "monitoring_degraded": snap.MonitoringDegraded, "sample_data": snap.Sample,
+			"with_problems": bad, "services": list,
+		}
+		out := says + "\n\n" + lines.String()
+
+		if level == len(shortened)-1 || len(out) <= listRoom && jsonLen(data) <= listRoom {
+			return text(out, data)
+		}
+	}
+}
+
+// pluralVerb is "has" for one and "have" for any other count.
+func pluralVerb(n int) string {
+	if n == 1 {
+		return "has"
+	}
+
+	return "have"
+}
+
+// listRoom is how many bytes each part of the list may take: Claude cut off
+// the 55 KB it was before, with 197 services.
+const listRoom = 35_000
+
+// shortened says what was left out of the rows at each step.
+var shortened = []string{
+	"",
+	"To keep this list short enough to be read whole, a service with a problem is given with only its slug, name, status and the title of its incident. " +
+		"get_status with its slug says the rest, and list_services with problems_only or category gives a shorter list.",
+	"To keep this list short enough to be read whole, rows are given with only slug, name and status, and the title of an incident where there is a problem. " +
+		"A service may have more to say than its status: get_status with a slug says all of it, its page here is {base}/status/ followed by the slug, " +
+		"and list_services with problems_only or category gives a shorter list.",
+}
+
+// listRow is one service of the list before it is known how short the rows
+// must be.
+type listRow struct {
+	full                      any
+	line                      string
+	slug, name, status, title string
+	bad, quiet                bool
+}
+
+// brief is a row shortened to fit.
+type brief struct {
+	Slug   string `json:"slug"`
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Title  string `json:"incident_title,omitempty"`
+}
+
+// at is the row and its line of text at a step of shortening.
+func (r listRow) at(level int) (any, string) {
+	if r.quiet || level == 0 || level == 1 && !r.bad {
+		return r.full, r.line
+	}
+
+	line := fmt.Sprintf("- %s (%s): %s", r.name, r.slug, r.status)
+	if r.title != "" {
+		line += ": " + r.title
+	}
+
+	return brief{r.slug, r.name, r.status, r.title}, line + "\n"
+}
+
+// titleRoom is how many characters of an incident's title a short row holds.
+const titleRoom = 80
+
+// rowTitle is the title of the incident a service's page reports now.
+func rowTitle(v *engine.Service) string {
+	t := v.OfficialTitle
+	if t == "" && v.Open != nil {
+		t = v.Open.Detail.OfficialTitle
+	}
+
+	if r := []rune(t); len(r) > titleRoom {
+		t = string(r[:titleRoom]) + "…"
+	}
+
+	return t
+}
+
+func jsonLen(v any) int {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return 0
+	}
+
+	return len(b)
 }
 
 func known(c string) bool {
@@ -507,10 +764,11 @@ func (s *Server) getStatus(raw json.RawMessage) toolResult {
 
 	v, asked := find(snap, a.Service)
 	if v == nil {
-		return toolError("OpenSI Health does not watch a service called " + a.Service + ". Call list_services for the slugs.")
+		return notWatched(snap, a.Service)
 	}
 
 	o := s.serviceOut(snap, v, asked, true)
+	v = web.Asked(v, asked)
 	now := s.Now().UTC()
 
 	var b strings.Builder
@@ -651,15 +909,20 @@ func (s *Server) getIncidents(raw json.RawMessage) toolResult {
 	}
 
 	snap := s.snapshot()
-	only := ""
+	only, leftOut := "", ""
 
 	if a.Service != "" {
-		v, _ := find(snap, a.Service)
+		v, asked := find(snap, a.Service)
 		if v == nil {
-			return toolError("OpenSI Health does not watch a service called " + a.Service + ". Call list_services for the slugs.")
+			return notWatched(snap, a.Service)
 		}
 
 		only = v.Def.Slug
+
+		// The address asked about a product the official page leaves out.
+		if v.Def.Unseen(asked) != nil {
+			leftOut = " The official page we read is for " + v.Def.Official.Covers + "."
+		}
 	}
 
 	var found []*incident.Incident
@@ -748,7 +1011,9 @@ func (s *Server) getIncidents(raw json.RawMessage) toolResult {
 		}
 	}
 
-	return text(head+"\n\n"+b.String(), map[string]any{"since": since, "incidents": list})
+	head += leftOut
+
+	return text(head+"\n\n"+b.String(), map[string]any{answerKey: head, "found": len(found), "since": since, "incidents": list})
 }
 
 // ResolvedAtText is when a closed incident ended, for the text answer.

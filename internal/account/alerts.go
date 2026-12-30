@@ -130,6 +130,10 @@ func (q alertQuery) matches(a alertView) bool {
 func quietRules(p Plan, rules []store.AlertRule) (quiet map[uint64]bool, sent map[uint32]bool) {
 	first := map[uint32]uint64{}
 	for _, r := range rules {
+		if !r.Enabled {
+			continue
+		}
+
 		if id, ok := first[r.ServiceID]; !ok || r.ID < id {
 			first[r.ServiceID] = r.ID
 		}
@@ -150,6 +154,10 @@ func quietRules(p Plan, rules []store.AlertRule) (quiet map[uint64]bool, sent ma
 	quiet, sent = map[uint64]bool{}, map[uint32]bool{}
 
 	for _, r := range rules {
+		if !r.Enabled {
+			continue
+		}
+
 		if !active[r.ServiceID] || (r.Kind == store.RuleDrift && CanUseDriftAlerts(p) != nil) {
 			quiet[r.ID] = true
 		} else {
@@ -165,7 +173,10 @@ func quietRules(p Plan, rules []store.AlertRule) (quiet map[uint64]bool, sent ma
 // quiet are the rules, by ID, that the plan does not send.
 func (h *Handlers) alertViews(rules []store.AlertRule, chans []store.AlertChannel, quiet map[uint64]bool, names map[uint32]string, services []ServiceRef) []alertView {
 	category, mark, slug, other := map[uint32]catalog.Category{}, map[uint32]string{}, map[uint32]string{}, map[uint32][]string{}
+	noMajor, allOut := map[uint32]bool{}, map[uint32]bool{}
+
 	for _, ref := range services {
+		noMajor[ref.ID], allOut[ref.ID] = ref.NoMajor, ref.AllOut
 		category[ref.ID], mark[ref.ID], slug[ref.ID], other[ref.ID] = ref.Category, ref.Mark, ref.Slug, ref.Aliases
 	}
 
@@ -180,12 +191,27 @@ func (h *Handlers) alertViews(rules []store.AlertRule, chans []store.AlertChanne
 		v := alertView{ID: r.ID, Service: name, Category: category[r.ServiceID], Mark: mark[r.ServiceID], Slug: slug[r.ServiceID], Kind: r.Kind,
 			MinSeverity: alertFrom(status.Status(r.MinSeverity)),
 			Quiet:       quiet[r.ID],
+			Paused:      !r.Enabled,
 			Terms:       searchTerms(name, other[r.ServiceID])}
+		v.NoMajor = r.Kind == store.RuleStatus && noMajor[r.ServiceID]
+		v.Never = v.NoMajor && status.Status(r.MinSeverity) == status.Major
+		v.AllOut = r.Kind == store.RuleStatus && allOut[r.ServiceID]
+		v.Rare = v.AllOut && status.Status(r.MinSeverity) == status.Major
 		if st, ok := h.shownNow(r.ServiceID); ok {
 			v.Status = &st
 		}
 
 		v.To, v.Nowhere = sentTo(r.Channels, chans)
+
+		// No channel it goes to works: the page says so, and why.
+		goes := slices.DeleteFunc(slices.Clone(chans), func(c store.AlertChannel) bool { return r.Channels != nil && !slices.Contains(r.Channels, c.ID) })
+		if len(chans) > 0 && len(reached(goes)) == 0 {
+			v.To, v.Nowhere = "Nowhere", true
+
+			if slices.ContainsFunc(goes, func(c store.AlertChannel) bool { return !c.Enabled && !c.Left }) {
+				v.To = "Nowhere, paused"
+			}
+		}
 
 		out = append(out, v)
 	}
@@ -213,6 +239,37 @@ func (h *Handlers) alertViews(rules []store.AlertRule, chans []store.AlertChanne
 	})
 
 	return out
+}
+
+// NoMajorNote is said beside an alert's choice where nothing we read of the
+// service can show a major outage.
+const NoMajorNote = "Its status page can’t show a major outage. Choose partial outage or worse."
+
+// AllOutNote is said beside an alert's choice where the status page shows a
+// major outage only when every part is out.
+const AllOutNote = "Its status page shows a major outage only when every part is out."
+
+// noMajorNamed is how many such services the note on the whole list names.
+const noMajorNamed = 5
+
+// pickedNames names the services with an alert that of picks, for the notes
+// beside the choice made for several alerts at once.
+func pickedNames(alerts []alertView, of func(alertView) bool) string {
+	var names []string
+
+	for _, a := range alerts {
+		if of(a) {
+			names = append(names, a.Service)
+		}
+	}
+
+	slices.Sort(names)
+
+	if n := len(names); n > noMajorNamed {
+		names = append(names[:noMajorNamed], strconv.Itoa(n-noMajorNamed)+" more")
+	}
+
+	return strings.Join(names, ", ")
 }
 
 // presentCategories are the categories of items, in the order and by the
@@ -328,16 +385,25 @@ func listAlerts(all []alertView, q alertQuery, overview bool) alertList {
 	return l
 }
 
-// reached is the channels something is sent to: all but the email of people
-// who left the team.
+// pausedName is a channel's name, saying when it is paused.
+func pausedName(c store.AlertChannel) string {
+	if !c.Enabled && !c.Left {
+		return ChannelName(c) + " (paused)"
+	}
+
+	return ChannelName(c)
+}
+
+// reached is the channels something is sent to: all but the paused ones and
+// the email of people who left the team.
 func reached(chans []store.AlertChannel) []store.AlertChannel {
-	return slices.DeleteFunc(slices.Clone(chans), func(c store.AlertChannel) bool { return c.Left })
+	return slices.DeleteFunc(slices.Clone(chans), func(c store.AlertChannel) bool { return c.Left || !c.Enabled })
 }
 
 // alertDelivery says, for the plan and the channels the team has, what is
 // sent when a service's official status changes.
 func alertDelivery(s *Session, chans []store.AlertChannel, hasAlerts bool) string {
-	had := len(chans)
+	had, paused := len(chans), slices.ContainsFunc(chans, func(c store.AlertChannel) bool { return !c.Enabled && !c.Left })
 	chans = reached(chans)
 
 	instant := InstantEmail(s.Plan)
@@ -353,6 +419,10 @@ func alertDelivery(s *Session, chans []store.AlertChannel, hasAlerts bool) strin
 	}
 
 	if len(chans) == 0 {
+		if paused {
+			return "Your channels are paused, so no alert is sent. Resume one under Channels."
+		}
+
 		if hasAlerts && had > 0 {
 			return "No alert is sent: your channels go only to people who left the team. Add one under Channels."
 		}

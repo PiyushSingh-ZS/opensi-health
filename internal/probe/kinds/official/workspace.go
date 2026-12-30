@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/opensi-health/opensi-health/internal/catalog"
 	"github.com/opensi-health/opensi-health/internal/probe"
 )
 
@@ -85,11 +86,16 @@ func parseWorkspace(body []byte, product string) (probe.OfficialState, error) {
 
 // parseWorkspaceAt is parseWorkspace as of now, which says which of the
 // list's ends are recent.
-func parseWorkspaceAt(body []byte, product string, now time.Time) (probe.OfficialState, error) {
+func parseWorkspaceAt(body []byte, product string, now time.Time, names ...string) (probe.OfficialState, error) {
 	var list []googleIncident
 
 	if err := json.Unmarshal(body, &list); err != nil || product == "" {
 		return probe.OfficialState{}, errFormat
+	}
+
+	// An id the dashboard no longer uses would read as no incident for ever.
+	if renumbered(list, product, names) {
+		return probe.OfficialState{State: probe.OfficialUnknown, Description: "product id not listed: " + product}, nil
 	}
 
 	out := probe.OfficialState{State: probe.OfficialOperational, Description: "No open incidents"}
@@ -145,6 +151,37 @@ func parseWorkspaceAt(body []byte, product string, now time.Time) (probe.Officia
 	}
 
 	return out, nil
+}
+
+// renumbered reports whether the list files the product, by one of its names,
+// under another id than ours: nothing is open under our id, and the
+// latest-begun incident that has our id or one of the names has not our id. A
+// list with no incident of the product says nothing of its id; the live read
+// of the catalog looks it up then.
+func renumbered(list []googleIncident, product string, names []string) bool {
+	var (
+		latest time.Time
+		moved  bool
+	)
+
+	for _, inc := range list {
+		var byID, byName bool
+
+		for _, a := range inc.Affected {
+			byID = byID || a.ID == product
+			byName = byName || slices.ContainsFunc(names, func(n string) bool { return catalog.SameName(n, a.Title) })
+		}
+
+		if byID && inc.open() {
+			return false
+		}
+
+		if (byID || byName) && !inc.started().Before(latest) {
+			latest, moved = inc.started(), !byID
+		}
+	}
+
+	return moved
 }
 
 // How many products of Google Cloud an incident must touch to read as more
@@ -563,6 +600,72 @@ func (r betterReport) down() map[string]bool {
 	return out
 }
 
+// hit is the names of the parts that the report's updates leave with a
+// problem, in the order it named them. Its title can speak of another part.
+func (r betterReport) hit(names map[string]string) []string {
+	var order, out []string
+
+	last := map[string]string{} // the newest status, by part
+
+	for _, u := range r.updates {
+		for _, a := range u.Attributes.Affected {
+			id := strings.Trim(string(a.ID), `"`)
+			if _, ok := last[id]; !ok {
+				order = append(order, id)
+			}
+
+			last[id] = strings.ToLower(a.Status)
+		}
+	}
+
+	for _, id := range order {
+		if s := last[id]; s != "downtime" && s != "degraded" {
+			continue
+		}
+
+		if name := names[id]; name != "" && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+
+	return out
+}
+
+// only reports whether the report names parts and every one is among these.
+func (r betterReport) only(these map[string]bool) bool {
+	named := false
+
+	for _, u := range r.updates {
+		for _, a := range u.Attributes.Affected {
+			if !these[strings.Trim(string(a.ID), `"`)] {
+				return false
+			}
+
+			named = true
+		}
+	}
+
+	return named
+}
+
+// downtime reports whether the report says downtime of a part that is not one
+// of these: it names none, or leaves another down.
+func (r betterReport) downtime(these map[string]bool) bool {
+	if !strings.EqualFold(r.Attributes.State, "downtime") {
+		return false
+	}
+
+	named := slices.ContainsFunc(r.updates, func(u betterItem) bool { return len(u.Attributes.Affected) > 0 })
+
+	for id := range r.down() {
+		if !these[id] {
+			return true
+		}
+	}
+
+	return !named
+}
+
 // gradeDown marks the reports of a page whose every monitored part is down:
 // each that takes them all down by itself or, where none does, the one with
 // which, in the order of their starts, nothing is left. One that names no part
@@ -663,8 +766,9 @@ func (r betterReport) ended(now time.Time) (probe.Ended, bool) {
 // the status reports that are not resolved. A part down is a partial outage
 // unless every part the page monitors is down. A part it does not monitor says
 // nothing of how it is: with no other kind of part, and no open report, the
-// state is unknown.
-func parseBetterStack(body []byte, now time.Time) (probe.OfficialState, error) {
+// state is unknown. An excluded part (catalog OfficialSpec.ExcludeComponents)
+// is not read, nor a report that names no other.
+func parseBetterStack(body []byte, now time.Time, excluded ...string) (probe.OfficialState, error) {
 	var s struct {
 		Data *struct {
 			Attributes struct {
@@ -686,6 +790,20 @@ func parseBetterStack(body []byte, now time.Time) (probe.OfficialState, error) {
 		}
 	}
 
+	names := map[string]string{} // the parts of the page, by id
+	left := map[string]bool{}    // the excluded ones, by id
+	leftBad := false             // one of them has a problem
+
+	for _, it := range s.Included {
+		if it.Type == "status_page_resource" {
+			names[it.ID] = strings.Join(strings.Fields(it.Attributes.Name), " ")
+			if containsFold(excluded, names[it.ID]) {
+				left[it.ID] = true
+				leftBad = leftBad || it.Attributes.Status != "operational" && it.Attributes.Status != "not_monitored"
+			}
+		}
+	}
+
 	parts, unmonitored, down, bad, tests := 0, 0, 0, 0, 0 // parts: the monitored ones
 
 	var (
@@ -694,6 +812,9 @@ func parseBetterStack(body []byte, now time.Time) (probe.OfficialState, error) {
 		notices []probe.Notice
 		ended   []probe.Ended
 		newest  *probe.Notice     // the report that is shown
+		kept    int               // open reports that count
+		upkeep  bool              // a part or a report that counts says maintenance
+		severe  bool              // a report that counts says downtime of the service
 		ids     []string          // the monitored parts
 		downs   []map[string]bool // by notice
 		hit     []string          // the names of the parts with a problem
@@ -704,6 +825,12 @@ func parseBetterStack(body []byte, now time.Time) (probe.OfficialState, error) {
 
 		switch it.Type {
 		case "status_page_resource":
+			if left[it.ID] {
+				continue
+			}
+
+			upkeep = upkeep || a.Status == "maintenance"
+
 			if a.Status == "not_monitored" {
 				unmonitored++
 
@@ -720,7 +847,7 @@ func parseBetterStack(body []byte, now time.Time) (probe.OfficialState, error) {
 			if a.Status == "downtime" || a.Status == "degraded" {
 				bad++
 
-				if name := strings.Join(strings.Fields(a.Name), " "); name != "" && !slices.Contains(hit, name) {
+				if name := names[it.ID]; name != "" && !slices.Contains(hit, name) {
 					hit = append(hit, name)
 				}
 			}
@@ -747,6 +874,13 @@ func parseBetterStack(body []byte, now time.Time) (probe.OfficialState, error) {
 
 			slices.SortStableFunc(r.updates, func(a, b betterItem) int { return a.published().Compare(b.published()) })
 
+			if r.only(left) {
+				// Open, it can be what the page's own state speaks of.
+				leftBad = leftBad || !strings.EqualFold(a.State, "resolved")
+
+				continue
+			}
+
 			if strings.EqualFold(a.State, "resolved") {
 				if e, ok := r.ended(now); ok {
 					ended = append(ended, e)
@@ -756,11 +890,16 @@ func parseBetterStack(body []byte, now time.Time) (probe.OfficialState, error) {
 			}
 
 			said = append(said, a.State)
+			upkeep = upkeep || strings.EqualFold(a.State, "maintenance")
 			out.IncidentImpact = marks(said)
 
 			n := r.notice()
+			n.Parts = r.hit(names)
+
 			// Maintenance is no incident.
 			if !strings.EqualFold(a.State, "maintenance") {
+				kept++
+				severe = severe || r.downtime(left)
 				notices, downs = append(notices, n), append(downs, r.down())
 			}
 
@@ -770,7 +909,31 @@ func parseBetterStack(body []byte, now time.Time) (probe.OfficialState, error) {
 		}
 	}
 
-	switch strings.ToLower(s.Data.Attributes.State) {
+	aggregate := strings.ToLower(s.Data.Attributes.State)
+
+	// The page's own state covers the excluded parts too. Where one of them
+	// has a problem, the state is that of the others, and never worse.
+	if leftBad {
+		switch {
+		case aggregate == "maintenance" && !upkeep:
+			aggregate = "operational"
+		case aggregate != "degraded" && aggregate != "downtime":
+		case bad > 0:
+			if down == 0 {
+				aggregate = "degraded"
+			}
+		case kept > 0:
+			if !severe {
+				aggregate = "degraded"
+			}
+		case upkeep:
+			aggregate = "maintenance"
+		default:
+			aggregate = "operational"
+		}
+	}
+
+	switch aggregate {
 	case "operational":
 		out.State, out.Description = probe.OfficialOperational, "All Systems Operational"
 	case "degraded":

@@ -62,7 +62,7 @@ func (p *prober) Probe(ctx context.Context, m *catalog.Monitor) probe.Result {
 		return r
 	}
 
-	state, err := parse(m.Format, body, component, p.d.Now(), whose{names: m.Calls, noAPI: m.NoAPI})
+	state, err := parse(m.Format, body, component, p.d.Now(), whose{names: m.Calls, products: m.PageNames, noAPI: m.NoAPI, platform: m.Whole, excluded: m.Excluded})
 	if sc := scopeOf(m); err == nil && sc.set() {
 		if m.Format == "statuspage" || m.Format == "incidentio" {
 			state, err = parseSummaryIn(body, component, sc)
@@ -72,9 +72,12 @@ func (p *prober) Probe(ctx context.Context, m *catalog.Monitor) probe.Result {
 		}
 	}
 
-	// A feed of a whole platform says in words what happened, not how much
-	// of the platform it took: never read as all of it being down.
-	if err == nil && m.Whole && m.Format == "rss" {
+	// Of a whole platform's page only some can show that all of it is out: a
+	// feed says in words what happened, not how much of the platform it took,
+	// an Instatus summary lists no parts, and a headline of a summary marked
+	// MajorIfAllOut says critical of one part. There it is a partial outage at
+	// most.
+	if err == nil && (catalog.NeverMajor(m.Format, m.Whole) || m.Whole && m.MajorIfAllOut && !allOut(body, m.Excluded)) {
 		state.State = atMost(state.State, probe.OfficialPartial)
 
 		list := probe.UnpackNotices(state.Notices)
@@ -132,7 +135,12 @@ func parse(format string, body []byte, component string, now time.Time, who ...w
 	case "rss":
 		return parseFeed(body, component, now, who...)
 	case "gworkspace":
-		return parseWorkspaceAt(body, component, now)
+		var names []string
+		if len(who) > 0 {
+			names = who[0].products
+		}
+
+		return parseWorkspaceAt(body, component, now, names...)
 	case "gcloud":
 		return parseGCloud(body, now)
 	case "awshealth":
@@ -140,7 +148,14 @@ func parse(format string, body []byte, component string, now time.Time, who ...w
 	case "rhealth":
 		return parseRHealth(body)
 	case "betterstack":
-		return parseBetterStack(body, now)
+		var excluded []string
+		if len(who) > 0 {
+			excluded = who[0].excluded
+		}
+
+		return parseBetterStack(body, now, excluded...)
+	case "slack":
+		return parseSlack(body)
 	}
 
 	return probe.OfficialState{}, errFormat

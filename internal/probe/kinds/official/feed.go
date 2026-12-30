@@ -49,6 +49,8 @@ type feedItem struct {
 	named string
 	// noEnd: the entry's date is not known to be when its incident ended.
 	noEnd bool
+	// fault: it speaks of maintenance and is an incident (faulty).
+	fault bool
 }
 
 func (i feedItem) text() string {
@@ -179,6 +181,15 @@ func plain(s string) string {
 type whose struct {
 	names []string
 	noAPI bool
+	// platform is set for the feed of a whole platform (catalog
+	// OfficialSpec.Whole).
+	platform bool
+	// excluded are the parts of a Better Stack page that are not the service
+	// (catalog OfficialSpec.ExcludeComponents).
+	excluded []string
+	// products are the names a provider's list of products may give the
+	// service (catalog Service.PageNames).
+	products []string
 }
 
 // companies are those a notice may name beside its own service, the longer
@@ -520,9 +531,38 @@ func parseFeed(body []byte, component string, now time.Time, who ...whose) (prob
 
 	slices.SortStableFunc(latest, func(a, b feedItem) int { return b.when().Compare(a.when()) })
 
-	newest := latest[0]
+	// Maintenance of one part or place is not maintenance of a whole
+	// platform, and no maintenance hides an incident that is open there.
+	var window *reading
+
+	if w.platform {
+		for i := range latest {
+			latest[i].fault = faulty(latest[i])
+		}
+
+		latest = slices.DeleteFunc(latest, func(it feedItem) bool {
+			if !feedMaintenance(it) {
+				return false
+			}
+
+			if r := feedReading(items, it, now, w); window == nil && r.open && w.ofAll(it) {
+				window = &r
+			}
+
+			return true
+		})
+	}
+
+	var newest feedItem
+
 	out := operational
-	head := feedReading(items, newest, now, w)
+
+	var head reading
+
+	if len(latest) > 0 {
+		newest = latest[0]
+		head = feedReading(items, newest, now, w)
+	}
 
 	var notices []probe.Notice
 
@@ -543,7 +583,7 @@ func parseFeed(body []byte, component string, now time.Time, who ...whose) (prob
 
 	// An earlier incident of its own link that the feed still has as being
 	// worked on is open too, whatever the newest entry is about.
-	for _, it := range latest[1:] {
+	for _, it := range latest[min(1, len(latest)):] {
 		r := feedReading(items, it, now, w)
 		if !r.open || r.maintenance || !it.ownLink() || !workedOnRE.MatchString(strings.ToLower(it.text())) {
 			continue
@@ -563,6 +603,11 @@ func parseFeed(body []byte, component string, now time.Time, who ...whose) (prob
 
 	out.Notices = probe.PackNotices(notices)
 
+	if window != nil && out.State == probe.OfficialOperational {
+		out.State, out.Description = window.notice.State, window.notice.Title
+		out.IncidentTitle, out.IncidentStarted = window.notice.Title, window.notice.Started
+	}
+
 	var ended []probe.Ended
 
 	for _, it := range latest {
@@ -576,6 +621,120 @@ func parseFeed(body []byte, component string, now time.Time, who ...whose) (prob
 	return out, nil
 }
 
+// ofAllRE matches words that put maintenance on the whole of a platform.
+var ofAllRE = regexp.MustCompile(`\b(all (of )?(our )?services|(the|our) (entire|whole) (platform|service|site))\b`)
+
+// stillUpRE matches words that say it goes on working.
+var stillUpRE = regexp.MustCompile(`\b(remain|remains|stay|stays|continue to be|continues to be) (fully )?(available|online|up|operational|accessible)\b`)
+
+// ofAll reports whether a maintenance entry says that it is of the whole: of
+// all services, or that the service by one of its names is out. An emergency
+// one is taken as of the whole too where its title says nothing but that and
+// the service's name: it is shown as maintenance, not left out.
+func (w whose) ofAll(it feedItem) bool {
+	title := strings.ToLower(it.Title)
+
+	var names []string
+
+	for _, n := range w.names {
+		if n != "" {
+			names = append(names, regexp.QuoteMeta(strings.ToLower(n)))
+		}
+	}
+
+	// The longer of two names first, so that neither is left in part.
+	slices.SortStableFunc(names, func(a, b string) int { return len(b) - len(a) })
+
+	var out *regexp.Regexp
+
+	rest := title
+
+	if len(names) > 0 {
+		any := `\b(` + strings.Join(names, "|") + `)\b(['’]s)?`
+		rest = regexp.MustCompile(any).ReplaceAllString(rest, "")
+		out = regexp.MustCompile(any + `( (is|are|will be|is being))?( (currently|temporarily|completely))? (unavailable|offline|down)\b`)
+	}
+
+	if strings.Contains(title, "emergency") && strings.Trim(emergencyRE.ReplaceAllString(rest, ""), " -–—:,.!()[]") == "" {
+		return true
+	}
+
+	// The service by name is out, unless the sentence only says if it were,
+	// or goes on to name where or what of it.
+	named := func(s string) bool {
+		if out == nil || strings.HasPrefix(beforeRE.ReplaceAllString(strings.TrimSpace(s), ""), "if ") {
+			return false
+		}
+
+		at := out.FindStringIndex(s)
+
+		return at != nil && !strings.HasPrefix(strings.TrimSpace(s[at[1]:]), "in ")
+	}
+
+	return slices.ContainsFunc(append(it.sentences(), title), func(s string) bool {
+		s = downToRE.ReplaceAllString(s, "")
+
+		return (ofAllRE.MatchString(s) || named(s)) && !stillUpRE.MatchString(s) && !limitRE.MatchString(s) && !deniedRE.MatchString(s)
+	})
+}
+
+var (
+	emergencyRE = regexp.MustCompile(`\b(emergency|maintenance)\b`)
+	// beforeRE matches the state a page writes before a sentence.
+	beforeRE = regexp.MustCompile(`^(in progress|scheduled|verifying|update)\s+[-–]\s+`)
+)
+
+var (
+	// faultRE matches a title's word of something gone wrong. "Downtime" is
+	// not one: planned work has it.
+	faultRE = regexp.MustCompile(`\b(` + faultWords + `)\b`)
+	// noFaultRE matches words that say there is none of it: "without errors
+	// or outages", "no user-facing issues", "errors are not expected".
+	noFaultRE = regexp.MustCompile(`\b(no|without|zero)([ -]+[\w'’]+){0,3}?[ -]+(` + faultWords + `)((,| or| and| nor)[ -]+(` + faultWords + `))*\b` +
+		`|\b(` + faultWords + `)( (is|are|should be|will be))? not (expected|anticipated)\b`)
+	// plannedRE matches a title of work that was planned and takes the
+	// service away for its time, or that begins with its name.
+	plannedRE = regexp.MustCompile(`\b(scheduled|planned)\b.*\b(outages?|unavailable|unavailability)\b|` +
+		`\b(outages?|unavailable|unavailability) (for|due to) (a )?(scheduled|planned)\b|` +
+		`^\W*(scheduled|planned) maintenance\b`)
+	// unplannedRE matches words of a title that make a fault of work that was
+	// planned: it did it, or it ran over.
+	unplannedRE = regexp.MustCompile(`\b(caused|overr[au]n\w*|after|following|unplanned)\b`)
+	// stateRE finds the states a status page writes before each update,
+	// newest first.
+	stateRE = regexp.MustCompile(`\b(investigating|identified|monitoring|in progress|verifying|scheduled|completed)\s+[-–]\s|` +
+		`\bstatus:\s*(investigating|identified|monitoring|in progress|verifying|scheduled|completed)\b`)
+)
+
+const faultWords = `errors?|outages?|unavailable|unavailability|down|degraded|degradation|issues?|failures?|failing|problems?|disruptions?|cannot`
+
+// faulty reports whether an entry that speaks of maintenance tells of an
+// incident. The state of its newest update says so first: work in progress,
+// being verified, scheduled or completed is maintenance whatever the title
+// says, and work on an incident (investigating, identified, monitoring) is
+// one. Without a state the title's words say it. An entry its page files as
+// maintenance is that.
+func faulty(it feedItem) bool {
+	if it.hasCategory("maintenance") {
+		return false
+	}
+
+	if m := stateRE.FindStringSubmatch(strings.ToLower(plain(it.Description + " " + it.Summary + " " + it.Content))); m != nil {
+		switch m[1] + m[2] {
+		case "investigating", "identified", "monitoring":
+			return true
+		}
+
+		return false
+	}
+
+	title := downToRE.ReplaceAllString(strings.ToLower(it.Title), "")
+
+	planned := plannedRE.MatchString(title) && !unplannedRE.MatchString(title)
+
+	return !planned && faultRE.MatchString(noFaultRE.ReplaceAllString(title, ""))
+}
+
 // workedOnRE is the words of an entry whose incident is still being worked on.
 var workedOnRE = regexp.MustCompile(`\b(investigating|identified|monitoring)\b`)
 
@@ -587,6 +746,10 @@ func feedOver(it feedItem) bool {
 
 // feedMaintenance reports whether an entry is about maintenance.
 func feedMaintenance(it feedItem) bool {
+	if it.fault {
+		return false
+	}
+
 	return it.hasCategory("maintenance") || maintenanceRE.MatchString(scheduledWorkRE.ReplaceAllString(strings.ToLower(it.Title), ""))
 }
 

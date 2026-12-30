@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -115,6 +116,25 @@ func digestFixture() *engine.Snapshot {
 }
 
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
+
+// The weekly email is about AI services: an outage of one of the big services
+// of other kinds is not in it, and changes no figure.
+func TestDigestLeavesTheBigServicesOut(t *testing.T) {
+	want := digestFacts(digestFixture(), digestFrom, digestTo, false)
+
+	s := digestFixture()
+	slack := &engine.Service{Def: &catalog.Service{ID: 77, Slug: "slack", Name: "Slack", Category: catalog.CatOther}}
+	slack.Days = s.Services[0].Days
+	s.Services = append(s.Services, slack)
+	s.Incidents = append([]*incident.Incident{{
+		ID: 9, ServiceID: 77, Service: "slack", ServiceName: "Slack",
+		Severity: status.Major, Current: status.Major, StartedAt: digestTo.Add(-2 * time.Hour),
+	}}, s.Incidents...)
+
+	if got := digestFacts(s, digestFrom, digestTo, false); !reflect.DeepEqual(got, want) {
+		t.Errorf("with a big service down the email says\n%+v\nwant\n%+v", got, want)
+	}
+}
 
 // The email's figures are the fixture's: which incidents, how long, which
 // lead, whose uptime is lowest and highest, who is fastest. Nothing generated
@@ -423,8 +443,8 @@ func TestTheWeeklyEmailShowsAnIncidentAsTheSiteDoes(t *testing.T) {
 
 // The email says how bad an incident is as the site does: one read from the
 // provider's page in the sentence of its page (Incident.ShownLine), one we
-// measured in the word of its record (Incident.SeverityWord), open or over, and
-// recovered to less than its worst or not.
+// measured in the word of its record (Incident.SeverityWord), open or over, "at
+// its worst" where it was not that bad all along.
 func TestTheWeeklyEmailUsesTheSitesWordOfSeverity(t *testing.T) {
 	start := digestTo.Add(-50 * time.Hour)
 	bad := []status.Status{status.Degraded, status.Partial, status.Major}
@@ -449,6 +469,9 @@ func TestTheWeeklyEmailUsesTheSitesWordOfSeverity(t *testing.T) {
 
 						f := digestFacts(&engine.Snapshot{Incidents: []*incident.Incident{inc}}, digestFrom, digestTo, false)
 						word := strings.ToLower(inc.SeverityWord())
+						if !official && current != worst && open {
+							word += " at its worst" // it has eased (L1)
+						}
 
 						want := "- Acme: " + strings.ToUpper(word[:1]) + word[1:] + ", found by our own checks. "
 						if official {
@@ -584,7 +607,7 @@ func TestTheWeeklyEmailSaysTheSummarysSentence(t *testing.T) {
 		_, body := account.DigestText(digestFacts(&engine.Snapshot{Incidents: []*incident.Incident{inc}}, digestFrom, digestTo, false), "https://health.example")
 
 		if c.measured {
-			if !strings.Contains(summary, "had a major outage") || !strings.Contains(body, "- Acme: Major outage, found by our own checks. ") || sentence.MatchString(body) {
+			if !strings.Contains(summary, "had a problem, a major outage at its worst") || !strings.Contains(body, "- Acme: Major outage at its worst, found by our own checks. ") || sentence.MatchString(body) {
 				t.Errorf("%s: summary %q\n%s", c.name, summary, body)
 			}
 

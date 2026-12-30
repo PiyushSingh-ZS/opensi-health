@@ -713,7 +713,12 @@ func unjudged(v *engine.Service) bool {
 // trouble comes first, the longest time in incident first; then what we
 // measure; then the rest as the catalog lists it. A month the snapshot holds
 // no day of data and no incident for has no report.
+//
+// It is a report on Super Intelligence services: the big ones beside them
+// (catalog.CatOther) are not in it.
 func Build(s *engine.Snapshot, month string, now time.Time) *Report {
+	s = s.AI()
+
 	start, err := time.Parse("2006-01", month)
 	if err != nil || start.After(now) {
 		return nil

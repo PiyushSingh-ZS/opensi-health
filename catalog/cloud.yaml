@@ -49,7 +49,7 @@
   product: Vercel
   category: infra
   platform: true
-  official: { format: statuspage, url: "https://www.vercel-status.com/api/v2/summary.json", page: "https://www.vercel-status.com", whole: true, exclude_components: [AI Gateway, v0] }
+  official: { format: statuspage, url: "https://www.vercel-status.com/api/v2/summary.json", page: "https://www.vercel-status.com", whole: true, exclude_components: [AI Gateway, v0, "npm Registry"] }
 
 - slug: digitalocean
   name: DigitalOcean
@@ -64,7 +64,9 @@
   short: Netlify
   product: Netlify
   category: infra
-  official: { format: statuspage, url: "https://www.netlifystatus.com/api/v2/summary.json", page: "https://www.netlifystatus.com", whole: true }
+  official: { format: statuspage, url: "https://www.netlifystatus.com/api/v2/summary.json", page: "https://www.netlifystatus.com", whole: true,
+    exclude_components: ["Atlassian Bitbucket API", "Atlassian Bitbucket Webhooks", "Atlassian Bitbucket SSH", "npm, Inc. Registry Reads",
+      "GitHub API Requests", "GitHub Webhooks", "GitHub Git Operations", "NS1 API", "NS1 Management Portal", "Name.com"] }
 
 - slug: github
   name: GitHub

@@ -91,7 +91,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 
-	holder.Get().Cost.Cost.DailyBudgetUSD = 100
+	holder.Get().Cost.Cost.DailyBudgetUSD, holder.Get().Cost.Cost.MaxCallUSD = 100, 0
 
 	c := holder.Get().Catalog
 	env := map[string]string{"ACME_KEY": "k", "GATE_KEY": "k"}
@@ -444,6 +444,7 @@ func TestI15AnAnswerSaysWhereItComesFromAndNeverClaimsAModelCall(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// None of these is a plain row, so each has its source.
 	got := map[string]string{}
 	for _, s := range list.Services {
 		got[s.Slug] = s.Source

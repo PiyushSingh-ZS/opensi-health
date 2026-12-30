@@ -113,7 +113,7 @@ func (d *Dispatcher) takeOwn(ctx context.Context, teamID uint64, plan account.Pl
 		return d.own.team[teamID], nil, false
 	}
 
-	back, ok := d.spend(ctx, useOf(plan))
+	back, ok := d.spendFor(ctx, teamID, useOf(plan))
 	if !ok {
 		return d.own.team[teamID], nil, false
 	}
@@ -152,7 +152,7 @@ func (d *Dispatcher) OwnMail(ctx context.Context, teamID uint64, plan account.Pl
 	d.ownToday(ctx, teamID)
 
 	return account.OwnMail{
-		Used: d.own.team[teamID], Limit: account.LimitsFor(plan).OwnEmails, Out: !d.ownRoom(ctx, teamID, plan) || d.emailsOut(ctx, useOf(plan)),
+		Used: d.own.team[teamID], Limit: account.LimitsFor(plan).OwnEmails, Out: !d.ownRoom(ctx, teamID, plan) || d.alertsOut(ctx, teamID, plan),
 	}
 }
 
@@ -310,7 +310,7 @@ func (d *Dispatcher) endStatus(ctx context.Context, a myservices.Alert) string {
 		}
 
 		switch status {
-		case "", store.DeliveryLeft: // says nothing of whether it was sent
+		case "", store.DeliveryLeft, store.DeliveryPaused: // says nothing of whether it was sent
 		case store.DeliveryFailed:
 			found = status
 		default:
@@ -352,7 +352,7 @@ func (d *Dispatcher) heard(ctx context.Context, a myservices.Alert, first time.T
 			d.o.Logger.Errorf("notify: reading a delivery of service %d: %v", a.ServiceID, err)
 		case status == store.DeliverySent || status == store.DeliveryDigest || status == store.DeliveryDigested:
 			has = true
-		case status != store.DeliveryLeft && !d.tries.gaveUp(key):
+		case status != store.DeliveryLeft && status != store.DeliveryPaused && !d.tries.gaveUp(key):
 			return false
 		}
 	}

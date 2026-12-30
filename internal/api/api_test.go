@@ -131,7 +131,7 @@ func newFixture(t *testing.T) *fixture {
 
 	// The models of the test catalog have no price, so the shipped budget could
 	// not hold a call to one.
-	holder.Get().Cost.Cost.DailyBudgetUSD = 100
+	holder.Get().Cost.Cost.DailyBudgetUSD, holder.Get().Cost.Cost.MaxCallUSD = 100, 0
 
 	c := holder.Get().Catalog
 	env := map[string]string{"ACME_KEY": "k", "HUSH_KEY": "k"}
@@ -1255,7 +1255,7 @@ func TestTheOpenAPIDocumentMatchesTheRoutes(t *testing.T) {
 	}
 
 	// The category enum is the catalog's.
-	if !strings.Contains(string(b), `"enum":["llm-api","gateway","inference","coding","app","media","agents","infra"]`) {
+	if !strings.Contains(string(b), `"enum":["llm-api","gateway","inference","coding","app","media","agents","infra","other"]`) {
 		t.Error("the category enum is not the catalog's list")
 	}
 

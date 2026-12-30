@@ -17,6 +17,11 @@ one of them off.
 If a logo is yours and you want it changed or removed, write to
 [aryan@opensi.health](mailto:aryan@opensi.health).
 
+The Grok app stands under the symbol of its maker, from the
+[logo page of xAI](https://spacexsi.com/brand), which shows no mark of Grok's own
+(read on 26 Dec 2026). Its [terms](https://spacexsi.com/legal/brand-guidelines)
+let others use it to refer to its services, unaltered.
+
 ## Taking one down
 
 Set `LOGOS_OFF` to its name and restart: `LOGOS_OFF=openai,openai-codex`. The
@@ -29,10 +34,12 @@ add the slug to the list in `internal/web/logos_test.go`.
 
 A company with more than one entry has more than one name: OpenAI is `openai`
 and `openai-codex`, Anthropic `anthropic` and `claude-code`, Google
-`gemini-api`, `google-cloud` and `notebooklm`, Microsoft `azure`, `azure-openai` and `vscode`, GitHub `github` and
+`gemini-api`, `google-cloud`, `notebooklm`, `gmail`, `google-drive`,
+`google-meet`, `google-calendar` and `google-docs`, Microsoft `azure`, `azure-openai` and `vscode`, GitHub `github` and
 `github-copilot`, AWS `aws` and `bedrock`, Vercel `vercel`,
 `vercel-ai-gateway` and `v0`, Cloudflare `cloudflare` and
-`cloudflare-ai-gateway`.
+`cloudflare-ai-gateway`, xAI `xai` and `grok`, Atlassian `jira` and
+`confluence`.
 
 GitHub's mark at the top of every page is the way to the source of this
 project. It is GitHub's own shape, drawn in the grey of the text round it.

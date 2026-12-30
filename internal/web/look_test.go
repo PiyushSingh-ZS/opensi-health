@@ -64,7 +64,7 @@ func TestAStripSaysInWordsWhatItsColoursSay(t *testing.T) {
 
 	days := somedays(5, map[int]status.Status{0: status.Partial, 2: status.Degraded, 3: status.Degraded})
 
-	if got, want := daysLabel(days, 30), "Last 30 days: 1 day partial outage, 2 days degraded, 25 with no data"; got != want {
+	if got, want := daysLabel(days, 30), "Last 30 days: 1 day with a partial outage at worst, 2 days degraded, 25 with no data"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 
@@ -193,8 +193,8 @@ func TestAServiceWithNoReadingShowsNone(t *testing.T) {
 	city, _, _ = strings.Cut(city, "</script>")
 
 	var lights []cityLight
-	if err := json.Unmarshal([]byte(city), &lights); err != nil || len(lights) != len(listed(s)) || len(lights) < 10 {
-		t.Errorf("the city beside the sign-in has %d buildings for %d services with a status (%v)", len(lights), len(listed(s)), err)
+	if err := json.Unmarshal([]byte(city), &lights); err != nil || len(lights) != len(listed(s.AI())) || len(lights) < 10 {
+		t.Errorf("the city beside the sign-in has %d buildings for %d services with a status (%v)", len(lights), len(listed(s.AI())), err)
 	}
 
 	body := do(t, w.tools, in{}).body

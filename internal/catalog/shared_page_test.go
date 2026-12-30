@@ -73,7 +73,7 @@ func TestI25ASharedPageIsReadPerProductAndLabelledAsShared(t *testing.T) {
 func TestAPageWithOtherCompaniesPartsIsMixed(t *testing.T) {
 	c := embedded(t)
 
-	for slug, want := range map[string]bool{"windsurf": true, "descript": true, "writer": true, "mistral": false, "livekit": false} {
+	for slug, want := range map[string]bool{"windsurf": false, "descript": false, "vapi": true, "writer": true, "mistral": false, "livekit": false} {
 		s := c.Service(slug)
 		if s == nil {
 			t.Fatalf("no %s", slug)

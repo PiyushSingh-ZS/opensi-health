@@ -155,7 +155,7 @@ func (w *Web) reportFind(ctx *gofr.Context) (any, error) {
 		q = string(r[:searchShown])
 	}
 
-	p := w.page(titled("Report a problem"), "Report a problem with a Super Intelligence service.", "/report")
+	p := w.page(titled("Report a problem"), "Report a problem with a Super Intelligence service, or with another one we watch.", "/report")
 	p.NoIndex = true
 
 	_, matches, guessed := matchServices(p.S, q)

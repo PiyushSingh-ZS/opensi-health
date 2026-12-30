@@ -738,7 +738,7 @@ func TestTheSearchBoxGoesStraightToAService(t *testing.T) {
 	// No match: the directory, not an error.
 	for _, q := range []string{"zzzz-no-such-thing", "<script>alert(1)</script>", strings.Repeat("a", 5000)} {
 		res := do(t, w.tools, in{query: map[string]string{"q": q}})
-		if res.code != 200 || res.location != "" || !strings.Contains(untied(res.body), "Every Super Intelligence service we track, on one live board") {
+		if res.code != 200 || res.location != "" || !strings.Contains(untied(res.body), "Every service we track, on one live board") {
 			t.Errorf("q=%.20q: %d, redirect %q", q, res.code, res.location)
 		}
 
@@ -1773,8 +1773,8 @@ func TestTheEmptyShareImageClaimsNoMeasurement(t *testing.T) {
 
 	w, _ := callingSite(t)
 
-	title, line, _, _, err := w.shareText(&engine.Snapshot{}, "site")
-	if err != nil || title != heroHeadline || line != "Every status in one place." {
-		t.Errorf("the share image of an empty site says %q and %q (%v)", title, line, err)
+	s := w.shareOfSite(&engine.Snapshot{}, time.Now())
+	if s.Title != heroHeadline || s.State != "Waiting for the first checks" || s.Status.Slug() != "no-data" {
+		t.Errorf("the share image of an empty site says %q and %q, %s", s.Title, s.State, s.Status.Slug())
 	}
 }

@@ -115,8 +115,8 @@ func TestAPageSaysWhatItsStatusPageCovers(t *testing.T) {
 		t.Errorf("name %q", got)
 	}
 
-	for _, slug := range []string{"huggingface", "anthropic", "fireworks", "windsurf", "grammarly", "writer",
-		"relevance-ai", "vapi", "livekit", "arize", "descript"} {
+	for _, slug := range []string{"huggingface", "anthropic", "fireworks", "grammarly", "writer",
+		"vapi", "livekit", "arize"} {
 		body, _, _ := call(t, w.status, map[string]string{"slug": slug}, "")
 		if s := c.Service(slug); s.Official.Covers == "" || !strings.Contains(body, strings.ReplaceAll(s.Official.Covers, "’", "’")) {
 			t.Errorf("%s: the page does not say what its status page covers", slug)
@@ -165,13 +165,30 @@ func TestTheWordsSayWhatHappens(t *testing.T) {
 	}
 }
 
-// A model called once a day is one model call every 24 h, not "real API calls".
+// One model of several, or one called once a day, is named with its interval:
+// it is not "real API calls" to the service.
 func TestADailyCallIsCalledByItsInterval(t *testing.T) {
 	t.Parallel()
 
 	w, _ := siteFrom(t, fixture{shipped: true})
 
-	if got := dailyCalls(w.Engine.Snapshot().Service("anthropic")); got != "one model call every 24 h" {
+	v := *w.Engine.Snapshot().Service("anthropic")
+
+	if got := loneCalls(&v); got != "one small call to Claude Haiku 5.5 every 5 min"+duringProblem(time.Minute) {
 		t.Errorf("anthropic: %q", got)
+	}
+
+	v.OneModel, v.Models = false, slices.Clone(v.Models)
+	if got := loneCalls(&v); got != "" {
+		t.Errorf("a service whose models are all called: %q", got)
+	}
+
+	for i, m := range v.Models {
+		c := *m
+		c.Every, v.Models[i] = 24*time.Hour, &c
+	}
+
+	if got := loneCalls(&v); got != "one small call to Claude Haiku 5.5 every 24 h" {
+		t.Errorf("called once a day: %q", got)
 	}
 }

@@ -5,6 +5,301 @@ first. A new section here, merged to `main`, is a release: CI tags it
 `vX.Y.Z` and pushes the image to `ghcr.io/opensi-health/opensi-health` as
 `:vX.Y.Z` and `:latest`.
 
+## v0.1.51 (2026-12-30)
+
+### Added
+
+- Admins see what people use, at `/admin/usage`: visits, which features are used
+  by how many and which by nobody, how far people come on the way to an alert, a
+  plan, a page of their own app, an AI app or a check of their own service, and
+  how many come back. The site counts this itself, without a cookie and without
+  storing an address; the privacy page says how.
+- An admin can give people on the waitlist free Pro from an AI app too:
+  `pro_waitlist` and `give_pro` in the MCP server. The admin allows it with a
+  tick of its own when connecting the app, and the app is told to show who gets
+  it first. Nobody else has these tools.
+
+## v0.1.50 (2026-12-30)
+
+### Added
+
+- **56 more AI services**, each read from the company's own status page. Among
+  them Bubble, Framer, Retool, Graphite, Factory, You.com, Heidi, Legora, Black
+  Forest Labs (FLUX), Speechify, Recraft, Voiceflow, Botpress, Neo4j Aura and
+  Turso. The whole list is on the services page. Those whose page keeps an old
+  fault open, or says nothing about its main parts, were left out:
+  `docs/DECISIONS-catalog.md`, section 10, names them.
+- **31 of the most used services that are not AI**, in a group of their own,
+  "Other big services": Slack, Gmail, Zoom, Reddit, Wikipedia, Discord, Twitch,
+  Google Drive, Jira, Figma, Docker and more. Each has a status page, an answer
+  to "is it down", an incident list, a badge and alerts, like every other. They
+  come last in every list, and the home page counts AI services only: one line
+  under its list leads to the others and says when one has a problem.
+- For people who run a copy: a category `other`, a database change that adds it,
+  and a reader for Slack's own status data (`format: slack`).
+
+### Changed
+
+- The services page, the link to it, the list of every incident and the text for
+  assistants (`/llms.txt`) say that both kinds are there. The feed of all
+  incidents, the monthly report and the weekly email stay with AI services.
+- The list of all services that AI apps get says how many have a problem in
+  each of the two groups.
+- The list of all services that AI apps get stays short enough to be read
+  whole. A service with no problem has no link of its own there, the list says
+  once where each page is, and when many have a problem their rows are
+  shortened and the list says so.
+- Where a company's one status page covers many parts or places, maintenance of
+  one of them is not shown as maintenance of the whole service, and an open
+  incident comes first. An entry about maintenance that tells of a fault is
+  shown as an incident. This holds for services listed before too.
+- Where nothing we read of a service can show a major outage, an alert for
+  major outages only now says so: in your alerts, and to a connected app.
+  Where a status page shows one only when every part of it is out, that is
+  said too.
+- A part of another company that a status page lists beside a service's own no
+  longer marks the service on its own. This holds for Amp, Descript, Fly.io,
+  Gumloop, Lambda, Netlify, Relevance AI, Vapi, Vercel and Windsurf, listed
+  before.
+
+## v0.1.49 (2026-12-30)
+
+### Changed
+
+- Every public page has one look: one page width with one left edge, one set of
+  buttons, fields, cards and lists, and the same steps of space between them.
+  The dark green panels are gone. On the home page the city stands on the page
+  itself, pale by day and lit in the dark theme.
+- A page that shows figures gives its answer on the first screen. The speed page
+  of a service has its figures, its models and one chart for 24 hours, 7 days or
+  30 days side by side; the choice works without scripts too.
+- A long list shows its first rows and a button for the rest, and the finer
+  figures of a service's page open when they are asked for.
+  What has a problem or no reading is shown, or its closed heading says so.
+- A service's page has one quiet link under its buttons. The words that name the
+  official status page lead to it, in every state, and what the answer means is
+  explained beside the sources further down.
+- The dark theme is calmer: softer light round the logos of the city, clearer
+  cards and a quieter shade over an outage in its chart.
+- On a phone the pages are drawn for the phone first: larger text, one column,
+  buttons of 44 pixels or more.
+## v0.1.48 (2026-12-30)
+
+
+### Added
+
+- **A connected app can set your alerts** and add Slack, Discord, Google Chat or
+  a webhook for them, where private services are on. It removes nothing. An app
+  you connected before asks you to allow this first.
+- For people who run a copy: with `AGENT_SIGNUP=on`, off by default, an agent can
+  open an account when nobody is there to sign in, for a person to take over.
+
+### Changed
+
+- **Adding an app waits for a person less often.** A name close to one people
+  know can get its page once its owner has shown that it is theirs, within 7
+  days. An app whose title doesn't say that it is an AI app can have its whole
+  home page read; where that doesn't settle it, a person looks.
+- A page you add for an app that isn't yours no longer calls it yours.
+- For people who run a copy: what waits for you on Admin's Sites comes in one
+  email a day at most.
+
+### Fixed
+
+- The email of a test alert says that the test may have been asked for in an app
+  you connected.
+- Changing the address your alerts go to keeps what waits for the daily email.
+- **AI apps that show only the data of an answer now get its sentences too.**
+  Asked for the incidents of a service whose status page monitors nothing, Claude
+  got an empty list without our note that this does not mean there was none. The
+  same goes for where your alerts go and what a list leaves out.
+- Asked about a misspelt name, the answer to an AI app offers the service that is
+  spelled nearly the same.
+- Asked about the Gemini API, AI apps no longer get an incident of the Gemini
+  app beside the answer, and a list of incidents says what the official page
+  reports on.
+- The list of all services is about half as long for AI apps, so that they can
+  read it whole.
+- An AI app is told where you sign in when you ask it to watch your website, and
+  that you can add it on our site too. The page for Claude says when it asks you:
+  not as you add us, but when you first ask it to watch something.
+- Asked to watch our own website, we say why we can't and what to do instead.
+- Two admins giving Pro at the same moment are counted one after the other.
+- For admins: the pages about free Pro say that a person with no account gets it
+  at their first sign-in, the waitlist's page that who was promised one email
+  may get one about Pro you give them, and the link in the warning about free
+  places can be read in dark.
+
+## v0.1.47 (2026-12-30)
+
+### Added
+
+- An admin sets how many accounts can have free Pro at a time on the page itself.
+  `FREE_PRO_LIMIT` is the number until then, and a lower one ends nobody's Pro.
+- An admin ticks people on the waitlist for Pro, or all of them, and gives them
+  Pro for free together. One page first shows who gets it, who is left out and
+  why, how many places are left, the last day and the email. Those who joined
+  first get the places. Everybody has Pro at once, and the emails go out over
+  the day so that sign-in links and alerts keep theirs.
+
+### Fixed
+
+- The Free Pro page says what more places cost: alert emails, of which the site
+  sends 70 a day to everybody together.
+- The last 15 alert emails of a day are kept for accounts that pay: those with
+  Pro for free no longer use them. An alert that is not emailed for that reason
+  says so, and Slack, Discord, Google Chat and webhooks have no such limit.
+
+## v0.1.46 (2026-12-29)
+
+### Added
+
+- A page that is off by default, `/human` (`HUMAN_APPOINTMENTS`): open
+  appointment times at one hospital, and an email when a doctor you follow has
+  one. See docs/specs/human.md before switching it on.
+- The same page can be opened to the site's admins alone
+  (`HUMAN_APPOINTMENTS=admins`), who choose there how often it is read, or turn
+  that off.
+
+### Fixed
+
+- "Manage subscription" on Billing opens Dodo's page in Chrome. It did nothing
+  there before.
+
+## v0.1.45 (2026-12-29)
+
+### Added
+
+- An admin switches between User and Admin at the top of the menu, and in the
+  top bar on a phone. Each side has its own menu and its own bottom bar.
+
+### Changed
+
+- The picture shown with a shared link is new: the site's own fonts, the makers'
+  logos, how the service is now and the hour that was so. An incident has a
+  picture of its own, and ChatGPT's page says ChatGPT.
+- A shared link says in plain words what the page is about, and gives the
+  picture's size and a description of it.
+- On a phone the signed-in and admin pages say more in less room: the button of
+  a page stands beside its name, a search beside its button, and an account's
+  facts take one line each.
+- On a phone an alert is one line with a tick when its service is fine, and a
+  press on it opens it. A channel opens the same way, with a test beside it. The
+  panel that opens now has Remove too, on every screen.
+- The page of one of your services shows its last 90 days and its outages before
+  its settings.
+- The menu of the admin pages starts with what is used every day: operations,
+  messages, the waitlist, websites and corrections. Emails and plans follow,
+  then spend, config and the audit log.
+
+## v0.1.44 (2026-12-29)
+
+### Changed
+
+- Pricing and Billing open on the monthly price. The yearly price is one press
+  away, and leaving a yearly checkout brings you back to it.
+- **A day no longer gives its worst level the whole time.** A day could read
+  "major outage for 14 h 35 min" where only a part of that time was a major
+  outage. A day now gives each level its own time where we hold
+  it, and else says how long an incident was open and how bad it was at its worst.
+  The hours of a day, lists of past incidents, the monthly report and the weekly
+  email follow the same rule, and so does the summary of an earlier incident we
+  found. The file of the report has a last column, `our_level_all_along`, that
+  says whether an incident was at one level.
+- Where a status page lists several incidents and our checks find something
+  worse than all of them, one of them now takes that level and alerts follow.
+- Where checks are set to run closer together by a part of a minute, the pages
+  now give the interval in whole minutes, as the checks run.
+- **Claude is checked with a small real call every 5 minutes** in place of once a
+  day. The call goes to Claude Haiku 5.5, the smallest Claude model, from one
+  server, and up to every minute while there is a problem, as far as the day's
+  budget allows; the pages say so. One missed or slow call changes nothing; two
+  in a row show a problem, under the name of that model.
+- A summary of a problem we found says "of our requests", so that it doesn't read
+  as everybody's.
+- For people who run a copy: `configs/cost.yaml` has a new limit,
+  `max_call_usd`, the most one call may cost. As shipped it lets only that model
+  be called, for at most 8 cents a month, and no month of one running copy can
+  cost more than 15.
+- One failed call alone no longer gives the share of failed requests in a
+  summary. A provider's incident keeps the provider's own words.
+- Where the one model we call of several is all that fails, the incident's
+  title, its alerts, the feed and the "is it down" page name that model.
+- A page is said to still list an incident only while its last reading lists
+  one. An incident the page takes off its list is followed to its end while the
+  page shows no problem, even if our calls still fail, and they are then told of
+  on their own. So is one read from a page's headline or the state of a part, once
+  two readings report no problem.
+- Where the provider's status page stops reporting a problem that our calls, or
+  our checks of its API server, still find, the provider's incident closes after
+  10 minutes even if the page can't be read again, or at once when the page has
+  twice shown no problem and we find something worse. Ours then starts when only
+  our checks began to find it, and claims no lead over the status page, which had
+  it first. This holds for every service with a status page that we call or
+  check, OpenAI and xAI included.
+- While a status page's list of incidents can't be read, or the page shows a
+  problem and lists no incident, an open incident still takes a worse level: the
+  one we find, or the one the page's headline gives.
+- **No logo in the city on the home page hides another.** At some window widths
+  two of them stood in line, and one with a problem could be half hidden. Each is
+  seen whole now, at every width and whichever services have a problem.
+- The Grok app has its maker's symbol beside its name, in place of two letters.
+- **Three sponsors can have a sign in the city at once**, once it is sold (it is
+  still off). Each has a tower of its own on a computer, and they take turns on a
+  phone. A new sponsor starts at once while a place is free. With all three taken
+  or booked a secured week takes the place of the sign with the fewest days left.
+- The emails to sponsors follow the same rules as every other email, and write
+  out the link of the page of their sign, which nothing else leads to.
+- When one incident of a service ends and another opens at once, the alert
+  that the first is over now arrives before the one about the second, unless it
+  had to be sent again later.
+- The file of the monthly report gives under `provider_mark` only a mark the
+  status page itself gave, not what our checks found. It is empty for incidents
+  that ended or were already open before this.
+- After a restart that left more than 10 minutes without a reading, an incident
+  that was open through it is no longer given its worst level the whole time.
+- An incident that was never worse than degraded is named "Degraded", with no
+  "now" or "at its worst" after the name, and a service's outage page no longer
+  says "now" twice.
+- Where a service's last incidents ran at the same time, its outage page names
+  the worst of them as the last.
+- The list of days on a service's page draws its icons small, and an outage
+  page fits the width of a narrow phone.
+
+### Fixed
+
+- An incident read from a Better Stack status page names the parts that the
+  company marks as affected.
+- A Gemini error pasted on "Got an error message?" leads to our page with
+  Google's own words for its error codes. It ended without a link.
+- A title that a company wrote in Chinese and in English is shown in its English
+  words in the lists, with the title as posted beside it.
+- The custom setup on Pricing no longer offers your own services: the plans
+  include them.
+
+## v0.1.43 (2026-12-29)
+
+### Changed
+
+- Alerts follow an incident as it changes: each time it gets worse, and less
+  often the more it goes up and down.
+- The last alert emails of a day are kept for incidents that open or end.
+- Alerts still on their way when the server restarts are sent after it.
+
+## v0.1.42 (2026-12-28)
+
+### Changed
+
+- With GoFr v1.67.0, a request trace shows the path the visitor opened,
+  without the query string. HTTP metrics group requests by route, so
+  different service names share one entry for `/status/{slug}`.
+- Successful health checks and keep-warm requests stay out of traces unless
+  they are part of a sampled trace. A failed health check can still appear
+  even when the server answers 200. MySQL queries stay visible while
+  successful connection resets disappear.
+- A POST to a path covered only by the site's GET fallback now returns
+  405 with the allowed methods. A missing page still returns 404 on GET.
+
 ## v0.1.41 (2026-12-26)
 
 ### Changed

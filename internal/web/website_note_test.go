@@ -413,8 +413,8 @@ func TestAProviderWithNoSourceIsComingSoon(t *testing.T) {
 			t.Errorf("/embed/%s reads %q", slug, text)
 		}
 
-		if _, line, label, st, err := w.shareText(s, slug); err != nil || label != "Coming soon" || line != "No status source yet" || st != status.NoData {
-			t.Errorf("%s: the share image says %q and %q in the colour of %s (%v)", slug, label, line, st.Slug(), err)
+		if img := w.shareOfService(s, v, time.Now()); img.State != "Coming soon" || img.Line != "No status source yet" || img.Status != status.NoData {
+			t.Errorf("%s: the share image says %q and %q in the colour of %s", slug, img.State, img.Line, img.Status.Slug())
 		}
 
 		// A search for its name says on the directory that we have no status
@@ -445,7 +445,7 @@ func TestAProviderWithNoSourceIsComingSoon(t *testing.T) {
 	}
 
 	// The home page counts what the board shows, and no more.
-	if want := fmt.Sprintf("Live status of %d artificial intelligence (AI) services", len(board)); !strings.Contains(home.body, want) {
+	if want := fmt.Sprintf("Live status of %d artificial intelligence (AI) services", len(boardOf(s.AI(), now, nil))); !strings.Contains(home.body, want) {
 		t.Errorf("the home page does not say %q", want)
 	}
 }

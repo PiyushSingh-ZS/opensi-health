@@ -160,7 +160,16 @@ type tabConfig struct {
 	mobile        bool
 	fastPoll      bool
 	noScript      bool
+	person        bool
+	stays         time.Duration
 }
+
+// person gives the tab the name of a browser that somebody sits at. The count
+// of what people use (/admin/usage) leaves a headless one out.
+func person() tabOption { return func(c *tabConfig) { c.person = true } }
+
+// stays keeps a tab open for longer than the four minutes that any other gets.
+func stays(d time.Duration) tabOption { return func(c *tabConfig) { c.stays = d } }
 
 // phone is a 390x844 touch viewport.
 func phone() tabOption {
@@ -179,13 +188,13 @@ func open(t *testing.T, opts ...tabOption) *tab {
 	t.Helper()
 	need(t)
 
-	cfg := tabConfig{width: 1280, height: 800}
+	cfg := tabConfig{width: 1280, height: 800, stays: 4 * time.Minute}
 	for _, o := range opts {
 		o(&cfg)
 	}
 
 	ctx, cancel := chromedp.NewContext(chrome, chromedp.WithNewBrowserContext())
-	ctx, stop := context.WithTimeout(ctx, 4*time.Minute)
+	ctx, stop := context.WithTimeout(ctx, cfg.stays)
 
 	t.Cleanup(func() { stop(); cancel() })
 
@@ -206,6 +215,14 @@ func open(t *testing.T, opts ...tabOption) *tab {
 		command(cdppage.AddScriptToEvaluateOnNewDocument, cdppage.AddScriptToEvaluateOnNewDocumentParams{
 			Source: `window.__smokeBorn = Date.now() + Math.random();`,
 		}),
+	}
+
+	if cfg.person {
+		setup = append(setup, command(emulation.SetUserAgentOverride, emulation.SetUserAgentOverrideParams{
+			UserAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+		}), command(cdppage.AddScriptToEvaluateOnNewDocument, cdppage.AddScriptToEvaluateOnNewDocumentParams{
+			Source: `Object.defineProperty(Navigator.prototype, 'webdriver', { get: function () { return false; } });`,
+		}))
 	}
 
 	if cfg.mobile {
@@ -493,6 +510,43 @@ func (p *tab) enter(what, sel string) int {
 func (p *tab) click(what, sel string) {
 	p.t.Helper()
 	p.run(what+": click "+sel, waitFor, chromedp.Click(chromedp.CSS(sel)))
+}
+
+// unfold brings sel into view where the page keeps it folded, as a visitor
+// does: with a press on the heading of a part that is one line until somebody
+// wants it (.fold), or on "Show all" under a long list whose first rows stand
+// there (.cut). Where sel shows already, or is not there, nothing is pressed.
+func (p *tab) unfold(sel string) {
+	p.t.Helper()
+
+	const mark = `[data-smoke-unfold]`
+
+	for _, press := range []string{
+		`e.closest(".fold > details:not([open])")?.querySelector(":scope > summary")`,
+		`!e.checkVisibility() && e.closest(".cut")?.querySelector(":scope > .all")`,
+	} {
+		if !p.is(`(e => { const c = ` + press + `; if (!c) return false; c.setAttribute("data-smoke-unfold", ""); return true; })(document.querySelector(` + q(sel) + `))`) {
+			continue
+		}
+
+		p.click("show "+sel, mark)
+		p.str(`(document.querySelector(` + q(mark) + `)?.removeAttribute("data-smoke-unfold"), "")`)
+		p.until(sel+" shows once its part is opened", `document.querySelector(`+q(sel)+`).checkVisibility()`)
+	}
+}
+
+// homeSearch is the home page's search box at this width: from 1160px the
+// header has it, below that it stands above the list of services. A visitor
+// sees one of the two, never both and never none.
+func (p *tab) homeSearch() string {
+	p.t.Helper()
+
+	shown := p.str(`["#top-q", "#provider-search"].filter(s => document.querySelector(s)?.checkVisibility()).join(" ")`)
+	if shown != "#top-q" && shown != "#provider-search" {
+		fatalf(p.t, "%s: the search boxes that show are %q, want one", p.location(), shown)
+	}
+
+	return shown
 }
 
 func (p *tab) fill(what, sel, value string) {

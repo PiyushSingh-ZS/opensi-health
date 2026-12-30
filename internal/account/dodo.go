@@ -37,6 +37,26 @@ var dodoAPIs = map[string]string{
 	DodoLive: "https://live.dodopayments.com",
 }
 
+// dodoPortals is where the customer portal of each mode is
+// (docs.dodopayments.com/features/customer-portal, read 29 December 2026).
+var dodoPortals = map[string]string{
+	DodoTest: "https://test.customer.dodopayments.com",
+	DodoLive: "https://customer.dodopayments.com",
+}
+
+// BillingPath is the page with "Manage subscription", the one form of ours that
+// leads to Dodo. What leads to a checkout is a link, and no policy holds a link.
+const BillingPath = "/app/billing"
+
+// PortalHosts are the sites that form may lead to: none where Dodo is not set up.
+func PortalHosts(cfg Getter) []string {
+	if at := dodoPortals[strings.TrimSpace(cfg.Get("DODO_MODE"))]; at != "" && cfg.Get("DODO_API_KEY") != "" {
+		return []string{at}
+	}
+
+	return nil
+}
+
 // dodoProblem says why the Dodo settings cannot be used, or "" when they
 // can, or when none is set. A half-set configuration takes no payment: it is
 // refused and logged, never guessed at.
@@ -90,6 +110,12 @@ func (b *Billing) dodoCheckout(ctx context.Context, s *Session, plan Plan, yearl
 	meta := map[string]string{"team_id": team, "plan": string(plan)}
 	sale.note(meta, yearly, b.cfg.DodoWebhookSecret)
 
+	// Cancelled, it comes back on the period it was for.
+	back := b.baseURL + "/app/billing?msg=billing_cancel"
+	if yearly {
+		back += "&period=year"
+	}
+
 	order := map[string]any{
 		"product_cart": []map[string]any{{"product_id": product, "quantity": 1}},
 		"customer":     map[string]string{"email": s.Email},
@@ -100,7 +126,7 @@ func (b *Billing) dodoCheckout(ctx context.Context, s *Session, plan Plan, yearl
 		// The free trial the card states is set on the Dodo product itself,
 		// so the checkout does not add one: two would add up.
 		"return_url": b.baseURL + "/app/billing?msg=billing_ok",
-		"cancel_url": b.baseURL + "/app/billing?msg=billing_cancel",
+		"cancel_url": back,
 	}
 
 	if sale.code != "" {

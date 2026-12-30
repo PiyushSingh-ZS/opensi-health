@@ -101,6 +101,10 @@ type fakeAlerts struct {
 	// removed are the removals that can be taken back, by what Undo takes.
 	removed map[uint64]store.Removed
 	sent    []store.SentAlert
+	// paused are the rules that are paused, by ID: a rule a test writes down
+	// is on.
+	// pausedChannels is the same of channels.
+	paused, pausedChannels map[uint64]bool
 }
 
 func (f *fakeAlerts) Rules(_ context.Context, teamID uint64) ([]store.AlertRule, error) {
@@ -110,6 +114,7 @@ func (f *fakeAlerts) Rules(_ context.Context, teamID uint64) ([]store.AlertRule,
 
 	for _, r := range f.rules {
 		if r.TeamID == teamID {
+			r.Enabled = !f.paused[r.ID]
 			out = append(out, r)
 		}
 	}
@@ -118,7 +123,15 @@ func (f *fakeAlerts) Rules(_ context.Context, teamID uint64) ([]store.AlertRule,
 }
 
 func (f *fakeAlerts) AddRule(_ context.Context, in RuleInput) error {
-	if err := CanAddAlert(in.Plan, len(f.rules)); err != nil {
+	for _, r := range f.rules {
+		if r.TeamID == in.TeamID && r.ServiceID == in.ServiceID && f.paused[r.ID] {
+			delete(f.paused, r.ID)
+
+			return nil
+		}
+	}
+
+	if err := CanAddAlert(in.Plan, len(f.rules)-len(f.paused)); err != nil {
 		return err
 	}
 
@@ -209,6 +222,7 @@ func (f *fakeAlerts) Channels(_ context.Context, teamID uint64) ([]store.AlertCh
 
 	for _, c := range f.channels {
 		if c.TeamID == teamID {
+			c.Enabled = !f.pausedChannels[c.ID]
 			out = append(out, c)
 		}
 	}
@@ -225,7 +239,11 @@ func (f *fakeAlerts) AddChannel(_ context.Context, in ChannelInput) (string, err
 	c := store.AlertChannel{ID: f.next, TeamID: in.TeamID, Kind: in.Kind, Name: in.Name, Target: in.Email, Enabled: true}
 
 	secret := ""
-	if in.Kind == ChannelWebhook {
+
+	switch in.Kind {
+	case ChannelSlack, ChannelDiscord:
+		c.Target = PlaceOf(in.URL)
+	case ChannelWebhook:
 		c.Target, secret = "hooks.example.com "+Mask(in.URL), "generated-signing-secret"
 	}
 
@@ -823,6 +841,12 @@ func TestBillingSectionWithoutKeys(t *testing.T) {
 	out, err := r.req(r.h.Checkout, ex, "")
 	if statusOf(err) != http.StatusBadRequest || !strings.Contains(html(t, out), "Pro is not on sale yet.") {
 		t.Fatalf("checkout without keys: %v", err)
+	}
+
+	// Whatever comes of it, the account is marked before anything is asked of
+	// a payment provider, so that it is not removed while it may be paid for.
+	if team := r.repo.sessions[HashToken(cookie)].TeamID; r.repo.agent.checkouts[team].IsZero() {
+		t.Error("a payment page may open for an account, and nothing says so")
 	}
 }
 
@@ -2500,6 +2524,37 @@ func TestOperatorsSeeTheTestModeBillingCard(t *testing.T) {
 	for _, never := range []string{`id="test-mode"`, `id="test-billing"`, "/app/billing/checkout"} {
 		if strings.Contains(visitor, never) {
 			t.Errorf("a visitor's dashboard has %q", never)
+		}
+	}
+}
+
+// Billing opens on the monthly price, with the yearly one second and what it
+// saves beside it. A link that names the year opens on the year, as does a
+// checkout for a year that comes back to this page.
+func TestBillingOpensOnTheMonthlyPrice(t *testing.T) {
+	r := newHandlerRig(t, "https://health.example")
+	r.h.Billing = NewBilling(r.repo, dodoConfig(DodoTest), "https://health.example", r.clk.now, nil)
+
+	cookie, _ := r.signIn("root@example.com")
+
+	const month, year = `id="per-month"`, `id="per-year"`
+
+	for path, want := range map[string][]string{
+		"/app/billing": {month + " checked>", ">Monthly</label>", year + ">", ">Yearly, save 27%</label>",
+			`<span class="month">$9 <small>a month`, `<span class="year">$79 <small>a year`, "Test: $9 a month", "Test: $79 a year"},
+		"/app/billing?period=year": {month + ">", year + " checked>"},
+	} {
+		body, at := r.pages(cookie, path), 0
+
+		for _, p := range want {
+			i := strings.Index(body[at:], p)
+			if i < 0 {
+				t.Errorf("%s: %q is missing, or not after what comes before it in %q", path, p, want)
+
+				break
+			}
+
+			at += i + len(p)
 		}
 	}
 }

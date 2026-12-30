@@ -40,10 +40,15 @@ func (d *Dispatcher) QueueOngoing(teamID uint64, inc incident.Incident) func(con
 		return func(context.Context) {}
 	}
 
-	// A guest hears this before whatever comes next about the incident.
-	turn := d.events.take(inc.ID)
+	// A guest hears this before whatever comes next about the service.
+	turn := d.events.take(uint64(inc.ServiceID))
+	d.busy.Add(1)
 
-	return func(ctx context.Context) { d.handleOngoing(ctx, teamID, inc, turn) }
+	return func(ctx context.Context) {
+		defer d.busy.Add(-1)
+
+		d.handleOngoing(ctx, teamID, inc, turn)
+	}
 }
 
 func (d *Dispatcher) handleOngoing(ctx context.Context, teamID uint64, inc incident.Incident, turn *turn) {
@@ -70,16 +75,20 @@ func (d *Dispatcher) handleOngoing(ctx context.Context, teamID uint64, inc incid
 		return
 	}
 
+	// What came before about the incident is claimed by now.
+	turn.wait()
+
 	// Without this list a channel could be told a second time, so when it
 	// cannot be read nothing is sent.
-	told, err := d.repo.ToldOfIncident(ctx, teamID, inc.ID)
+	told, err := d.repo.ToldOfIncident(ctx, teamID, inc.ID, d.started)
 	if err != nil {
 		d.o.Logger.Errorf("notify: who was told of incident %d: %v", inc.ID, err)
 
 		return
 	}
 
-	jobs := d.jobs(ctx, inc.ServiceID, mine, func(account.Plan) bool { return true })
+	// Where not all can be read, those that can are told; jobs logs it.
+	jobs, _ := d.jobs(ctx, inc.ServiceID, mine, func(account.Plan) bool { return true }, 0)
 
 	// One channel gets one such alert per incident, whichever rule led to it.
 	seen := map[uint64]bool{}
@@ -104,5 +113,5 @@ func (d *Dispatcher) handleOngoing(ctx context.Context, teamID uint64, inc incid
 
 	d.run(ctx, once, msg, inc.ID, string(Ongoing), func(j job) string {
 		return ongoingKey(j.channel.ID, inc.ID, period...)
-	}, turn)
+	}, turn, nil, nil)
 }

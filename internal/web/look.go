@@ -26,9 +26,9 @@ var lookPages = map[string]bool{
 	"incident": true, "report": true, "pricing": true, "docs_api": true, "error": true, "compare": true, "compare_pick": true,
 	"alternatives": true, "fastest": true, "drift": true, "about": true, "privacy": true, "terms": true,
 	"refund": true, "methodology": true, "contribute": true, "ai": true, "ai_app": true, "usecase": true, "guide": true, "howto_index": true,
-	"app_waitlist": true, "app_signin": true, "app_signin_sent": true, "app_password": true, "app_passkeys": true, "app_github": true, "app_consent": true, "app_connected": true, "app_connect": true, "app_owner": true, "app_watch": true, "map": true, "impact": true, "report_issue": true,
+	"app_waitlist": true, "app_signin": true, "app_signin_sent": true, "app_password": true, "app_passkeys": true, "app_github": true, "app_consent": true, "app_claim": true, "app_connected": true, "app_connect": true, "app_owner": true, "app_watch": true, "map": true, "impact": true, "report_issue": true,
 	"add": true, "site": true, "site_owner": true, "bot": true,
-	"app_sponsor": true, "app_sponsor_order": true,
+	"app_human": true, "app_sponsor": true, "app_sponsor_order": true,
 }
 
 // lookFuncs is what those templates need from Go.
@@ -41,6 +41,7 @@ func lookFuncs() template.FuncMap {
 		"dot":       dot,
 		"pad":       padDays,
 		"stripSVG":  stripSVG,
+		"sub":       func(a, b int) int { return a - b },
 		"daysLabel": daysLabel,
 		"kicon":     kitIcon,
 	}
@@ -139,7 +140,7 @@ func padDays(days []engine.Day, n int) []engine.Day {
 }
 
 // daysLabel says in words what a strip of the last n days says in colours:
-// "Last 30 days: 1 day partial outage, 3 days degraded, 25 with no data".
+// "Last 30 days: 1 day with a partial outage at worst, 3 days degraded, 25 with no data".
 func daysLabel(days []engine.Day, n int) string {
 	count := map[status.Status]int{}
 	for _, d := range padDays(days, n) {
@@ -150,7 +151,13 @@ func daysLabel(days []engine.Day, n int) string {
 
 	for _, s := range []status.Status{status.Major, status.Partial, status.Degraded} {
 		if c := count[s]; c > 0 {
-			said = append(said, DaySpan(c)+" "+strings.ToLower(s.Label()))
+			// It need not have lasted all of the day, nor be sure to have been in it.
+			at := " " + s.Shown()
+			if s > status.Degraded {
+				at = " with " + s.Shown() + " at worst"
+			}
+
+			said = append(said, DaySpan(c)+at)
 		}
 	}
 

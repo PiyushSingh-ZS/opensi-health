@@ -22,6 +22,7 @@ import (
 
 	"github.com/opensi-health/opensi-health/internal/httpx"
 	"github.com/opensi-health/opensi-health/internal/store"
+	"github.com/opensi-health/opensi-health/internal/usage"
 )
 
 // Connecting an app: Claude, or a coding tool, asks to watch a person's
@@ -45,8 +46,12 @@ const (
 
 	// mcpPath is the one thing the tokens open.
 	mcpPath = "/mcp"
-	// AppScope is the one scope there is.
-	AppScope = "projects"
+	// What an app may be allowed: the person's own projects, and their alerts
+	// about the services we track with the places those go to. The page asks
+	// for both at once. A connection from before alerts has the first alone.
+	AppScope   = "projects"
+	AlertScope = "alerts"
+	AllScopes  = AppScope + " " + AlertScope
 
 	pageConsent   = "app_consent"
 	pageConnected = "app_connected"
@@ -77,6 +82,7 @@ type AppRepo interface {
 	CreateAppGrant(ctx context.Context, g store.AppGrant, t store.AppToken, keep int, now time.Time) (uint64, error)
 	AddAppTokens(ctx context.Context, list []store.AppToken, now time.Time) error
 	AppTokenByHash(ctx context.Context, hash string, now time.Time) (store.AppCaller, bool, error)
+	AppTokenEnded(ctx context.Context, hash string, now time.Time) (email, scope string, ok bool, err error)
 	SpendAppToken(ctx context.Context, hash string, now time.Time) (bool, error)
 	TouchAppGrant(ctx context.Context, id uint64, now time.Time) error
 	AppGrants(ctx context.Context, userID uint64, now time.Time) ([]store.AppGrant, error)
@@ -144,7 +150,7 @@ func jsonAnswer(ctx *gofr.Context, code int, v any) (any, error) {
 // ResourceMeta says who gives the tokens for /mcp (RFC 9728).
 func (h *Handlers) ResourceMeta(ctx *gofr.Context) (any, error) {
 	return jsonAnswer(ctx, http.StatusOK, map[string]any{
-		"resource": h.base() + mcpPath, "authorization_servers": []string{h.base()}, "scopes_supported": []string{AppScope},
+		"resource": h.base() + mcpPath, "authorization_servers": []string{h.base()}, "scopes_supported": []string{AppScope, AlertScope},
 		"bearer_methods_supported": []string{"header"}, "resource_name": "OpenSI Health", "resource_documentation": h.base() + "/guides/mcp",
 	})
 }
@@ -161,7 +167,7 @@ func (h *Handlers) ServerMeta(ctx *gofr.Context) (any, error) {
 		"code_challenge_methods_supported":               []string{"S256"},
 		"token_endpoint_auth_methods_supported":          []string{"none"},
 		"revocation_endpoint_auth_methods_supported":     []string{"none"},
-		"scopes_supported":                               []string{AppScope},
+		"scopes_supported":                               []string{AppScope, AlertScope},
 		"authorization_response_iss_parameter_supported": true,
 		"service_documentation":                          b + "/guides/mcp",
 	})
@@ -303,7 +309,7 @@ func (h *Handlers) AppRegister(ctx *gofr.Context) (any, error) {
 	return jsonAnswer(ctx, http.StatusCreated, map[string]any{
 		"client_id": id, "client_id_issued_at": c.At, "client_name": c.Name, "redirect_uris": c.Redirects,
 		"grant_types": []string{"authorization_code", "refresh_token"}, "response_types": []string{"code"},
-		"token_endpoint_auth_method": "none", "scope": AppScope,
+		"token_endpoint_auth_method": "none", "scope": AllScopes,
 	})
 }
 
@@ -347,6 +353,19 @@ type appAsk struct {
 	State     string `json:"s,omitempty"`
 	Challenge string `json:"p"`
 	Until     int64  `json:"u"`
+	// Scope is what the app may be allowed, as asked for: AppScope alone, or
+	// "" for everything there is.
+	Scope string `json:"a,omitempty"`
+}
+
+// askedScope is AppScope for an app that asked for the projects and not for
+// the alerts, and "" otherwise.
+func askedScope(raw string) string {
+	if f := strings.Fields(raw); slices.Contains(f, AppScope) && !slices.Contains(f, AlertScope) {
+		return AppScope
+	}
+
+	return ""
 }
 
 // Host is where the app takes the person back to, as the pages say it.
@@ -435,7 +454,7 @@ func (h *Handlers) AppAuthorize(ctx *gofr.Context) (any, error) {
 		return h.appPage(ctx, nil, "This app is not registered here", "Remove the connection in the app and add it again.", httpx.BadRequest("The app sent a client ID we did not give."))
 	}
 
-	a := appAsk{Client: HashToken(q.Get("client_id")), Name: c.Name, Redirect: q.Get("redirect_uri"), State: q.Get("state"), Challenge: q.Get("code_challenge")}
+	a := appAsk{Client: HashToken(q.Get("client_id")), Name: c.Name, Redirect: q.Get("redirect_uri"), State: q.Get("state"), Challenge: q.Get("code_challenge"), Scope: askedScope(q.Get("scope"))}
 
 	if a.Redirect == "" && len(c.Redirects) == 1 {
 		a.Redirect = c.Redirects[0]
@@ -504,15 +523,24 @@ func (h *Handlers) AppConsentPage(ctx *gofr.Context) (any, error) {
 		return h.askGone(ctx, s)
 	}
 
+	h.did(ctx, usage.AppAsked)
+
 	return h.consentPage(ctx, s, a, id, nil)
 }
 
 func (h *Handlers) consentPage(ctx *gofr.Context, s *Session, a appAsk, id string, failure error) (any, error) {
 	host := a.Host()
 
+	scope := AllScopes
+	if a.Scope == AppScope {
+		scope = AppScope
+	}
+
 	return h.page(ctx, pageConsent, s, map[string]any{
+		"Scopes": scope, "Alerts": scope == AllScopes,
 		"Title": "Connect " + a.Name, "App": a.Name, "Host": host, "Unknown": host != "" && !slices.Contains(knownApps, host), "Ask": id,
 		"Email": s.Email, "Free": LimitsFor(Free).Services, "Team": s.TeamName, "ShowTeam": !s.Owner(),
+		"Operator": h.IsAdmin(s) && h.FreePros != nil,
 	}, failure)
 }
 
@@ -549,17 +577,31 @@ func (h *Handlers) AppConsent(ctx *gofr.Context) (any, error) {
 		host = "this computer"
 	}
 
+	// Nothing is allowed that the page did not name. A page that was opened
+	// before it named them showed the projects.
+	scope := AppScope
+	if a.Scope != AppScope && ex.Form.Get("scopes") == AllScopes {
+		scope = AllScopes
+	}
+
+	// Only an operator is asked, and only their own tick allows it.
+	said := a.Name
+	if ex.Form.Get("free_pro") == "1" && h.IsAdmin(s) {
+		scope, said = scope+" "+ProScope, a.Name+", and it can give Pro for free"
+	}
+
 	_, err = h.d.Store.CreateAppGrant(ctx,
-		store.AppGrant{UserID: s.UserID, TeamID: s.TeamID, Client: a.Client, Name: a.Name, Host: host},
+		store.AppGrant{UserID: s.UserID, TeamID: s.TeamID, Client: a.Client, Name: a.Name, Host: host, Scope: scope},
 		store.AppToken{Hash: HashToken(code), Kind: store.AppCode, Redirect: HashToken(a.Redirect), Challenge: a.Challenge, ExpiresAt: now.Add(codeLife)},
 		grantsKept, now)
 
-	h.audit(ctx, s, ActAppConnect, targetApp, 0, a.Name, err)
+	h.audit(ctx, s, ActAppConnect, targetApp, 0, said, err)
 
 	if err != nil {
 		return h.appPage(ctx, s, "That did not work", "Go back to the app and press Connect again.", err)
 	}
 
+	h.did(ctx, usage.AppAllowed)
 	h.track(s, "app_connected", map[string]any{"app": h.appKind(a)})
 
 	return h.leave(ctx, s, a, "Connected", "You can close this tab once "+a.Name+" says so.", url.Values{"code": {code}})
@@ -711,7 +753,7 @@ func (h *Handlers) giveTokens(ctx *gofr.Context, g store.AppGrant, now time.Time
 	}
 
 	return jsonAnswer(ctx, http.StatusOK, map[string]any{
-		"access_token": access, "token_type": "Bearer", "expires_in": int(accessLife / time.Second), "refresh_token": refresh, "scope": AppScope,
+		"access_token": access, "token_type": "Bearer", "expires_in": int(accessLife / time.Second), "refresh_token": refresh, "scope": g.Scope,
 	})
 }
 
@@ -745,41 +787,82 @@ var ErrNoApp = errors.New("the connection has ended or its token has expired")
 // in, with the plan as it is now. A person who left the team, or whose seat
 // the plan no longer includes, has no connection any more.
 func (h *Handlers) AppSession(ctx context.Context, token string) (*Session, error) {
-	if !h.AppsOn() || token == "" {
-		return nil, ErrNoApp
+	s, c, err := h.appCaller(ctx, token)
+	if err != nil {
+		return nil, err
 	}
 
 	now := h.d.Now()
-
-	c, ok, err := h.d.Store.AppTokenByHash(ctx, HashToken(token), now)
-	if err != nil {
-		return nil, err
-	}
-
-	if !ok || c.Token.Kind != store.AppAccess {
-		return nil, ErrNoApp
-	}
-
-	teams, err := h.d.Store.Memberships(ctx, c.Grant.UserID)
-	if err != nil {
-		return nil, err
-	}
-
-	i := slices.IndexFunc(teams, func(m store.Membership) bool { return m.TeamID == c.Grant.TeamID })
-	if i < 0 || !SeatActive(ParsePlan(teams[i].Plan), teams[i].Role, teams[i].Seat) {
-		return nil, ErrNoApp
-	}
-
 	if now.Sub(c.Grant.UsedAt) > time.Minute {
 		if err := h.d.Store.TouchAppGrant(ctx, c.Grant.ID, now); err != nil {
 			h.d.Logger.Errorf("account: noting that an app was used: %v", err)
 		}
 	}
 
-	return &Session{
+	h.keepKey(ctx, c.Token, now)
+
+	// An agent nobody has taken over is not a person who uses the site.
+	if !s.Unclaimed {
+		h.here(ctx, s, true)
+	}
+
+	return s, nil
+}
+
+// AppPeek is AppSession that leaves no trace: an app that only asks what
+// there is, as it does when it is opened, has not been used, and neither has
+// its owner's account.
+func (h *Handlers) AppPeek(ctx context.Context, token string) (*Session, error) {
+	s, _, err := h.appCaller(ctx, token)
+
+	return s, err
+}
+
+// appCaller is whoever a token acts for. It only reads.
+func (h *Handlers) appCaller(ctx context.Context, token string) (*Session, store.AppCaller, error) {
+	var none store.AppCaller
+
+	if !h.AppsOn() || token == "" {
+		return nil, none, ErrNoApp
+	}
+
+	c, ok, err := h.d.Store.AppTokenByHash(ctx, HashToken(token), h.d.Now())
+	if err != nil {
+		return nil, none, err
+	}
+
+	if !ok || c.Token.Kind != store.AppAccess && c.Token.Kind != store.AppKey {
+		return nil, none, ErrNoApp
+	}
+
+	teams, err := h.d.Store.Memberships(ctx, c.Grant.UserID)
+	if err != nil {
+		return nil, none, err
+	}
+
+	i := slices.IndexFunc(teams, func(m store.Membership) bool { return m.TeamID == c.Grant.TeamID })
+	if i < 0 || !SeatActive(ParsePlan(teams[i].Plan), teams[i].Role, teams[i].Seat) {
+		return nil, none, ErrNoApp
+	}
+
+	s := &Session{
 		UserID: c.Grant.UserID, TeamID: c.Grant.TeamID, Email: c.Email, Name: c.Name, TeamName: teams[i].Name,
-		Plan: ParsePlan(teams[i].Plan), Role: teams[i].Role, Seat: teams[i].Seat,
-	}, nil
+		Plan: ParsePlan(teams[i].Plan), Role: teams[i].Role, Seat: teams[i].Seat, Scope: c.Grant.Scope, App: c.Grant.Name,
+		grant: c.Grant.ID, key: c.Token.Kind == store.AppKey,
+	}
+
+	// Alone in its account, the agent is who did it, not what they went through.
+	if s.Unclaimed = c.Unclaimed; s.Unclaimed {
+		s.App = ""
+		s.claim = h.claimURL(claimToken(token))
+	}
+
+	return s, c, nil
+}
+
+// May reports whether the person allowed the app behind this session a scope.
+func (s *Session) May(scope string) bool {
+	return s != nil && slices.Contains(strings.Fields(s.Scope), scope)
 }
 
 // SweepApps drops what has expired. Call it with Auth.Sweep.
@@ -792,6 +875,7 @@ type appView struct {
 	ID              uint64
 	Name, Host      string
 	Connected, Used string
+	Pro             bool // may give Pro for free
 }
 
 func (h *Handlers) appViews(ctx context.Context, s *Session) ([]appView, error) {
@@ -811,7 +895,7 @@ func (h *Handlers) appViews(ctx context.Context, s *Session) ([]appView, error) 
 			continue
 		}
 
-		v := appView{ID: g.ID, Name: g.Name, Host: g.Host, Connected: s.Day(g.CreatedAt), Used: "Not yet"}
+		v := appView{ID: g.ID, Name: g.Name, Host: g.Host, Connected: s.Day(g.CreatedAt), Used: "Not yet", Pro: h.IsAdmin(s) && slices.Contains(strings.Fields(g.Scope), ProScope)}
 		if !g.UsedAt.IsZero() {
 			v.Used = ago(g.UsedAt, h.d.Now())
 		}

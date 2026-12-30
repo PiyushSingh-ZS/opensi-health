@@ -269,7 +269,7 @@ func TestHomeWithNothingDown(t *testing.T) {
 	t.Parallel()
 
 	w, now := site(t)
-	s := w.Engine.Snapshot().Public()
+	s := w.Engine.Snapshot().Public().AI()
 	tiles := boardOf(s, now, nil)
 
 	if problems(tiles) != 0 || len(tiles) <= watchedMax {
@@ -289,7 +289,7 @@ func TestHomeWithNothingDown(t *testing.T) {
 	mustLack(t, "the list", list, `href="/contribute"`, "sponsor")
 
 	// Alerts are one press away, as long as this instance sends them.
-	mustHave(t, "what we do", section(home, `id="what"`), `<a href="/alerts">Set up alerts</a>`)
+	mustHave(t, "what we do", section(home, `id="what"`), `href="/alerts">Set up alerts →</a>`)
 
 	// The answer and the list count the same services.
 	all := len(tiles)
@@ -297,7 +297,7 @@ func TestHomeWithNothingDown(t *testing.T) {
 		t.Errorf("the hero says %q, the board counts %d", w.hero(s, now).Sub, all)
 	}
 
-	mustHave(t, "the list", list, fmt.Sprintf(">%d services we watch</h2>", all))
+	mustHave(t, "the list", list, fmt.Sprintf(">%d AI services we watch</h2>", all))
 
 	// Twelve, in catalog order while nothing is counted: model providers
 	// first.
@@ -507,7 +507,7 @@ func TestACrawlerCannotMoveTheOrder(t *testing.T) {
 
 	var hidden *engine.Service
 
-	for _, tl := range boardOf(s, now, nil) {
+	for _, tl := range boardOf(s.AI(), now, nil) {
 		if !shown[tl.V.Def.Slug] && !tl.Status.Bad() {
 			hidden = tl.V
 		}

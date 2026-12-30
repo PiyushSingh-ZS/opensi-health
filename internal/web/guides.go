@@ -35,13 +35,20 @@ var MCPTools = []struct{ Name, Does string }{
 	{"get_impact", "Who uses a provider, with a source for each, and which services say it caused their trouble."},
 }
 
-// MCPOwnTools are those of a person's own projects, which need a sign-in.
+// MCPOwnTools are those of a person's own projects and alerts, which need a
+// sign-in.
 var MCPOwnTools = []struct{ Name, Does string }{
 	{"watch", "Watch a website or an API of yours, and tell you when it stops answering."},
 	{"my_services", "How your projects do now, beside what the services they use report."},
-	{"stop_watching", "Pause the checks and alerts of one of them."},
+	{"stop_watching", "Pause one of them, the alerts about a service, or a place alerts go to. Nothing is deleted."},
 	{"send_test_alert", "Send a test to every place your alerts go."},
+	{"alert_me", "Tell you when a service we track, such as Claude or OpenAI, has a problem and when it is over."},
+	{"add_alert_place", "Send your alerts to Slack, Discord, Google Chat or a webhook too."},
+	{"my_alerts", "What you have alerts for, where they go, and whether an outage would reach you."},
 }
+
+// MCPSignupTool is there too where an agent can open an account by itself.
+var MCPSignupTool = struct{ Name, Does string }{"create_account", "Open an account for an agent when nobody is there to sign in. It gets a key at once."}
 
 // MCPCurlBody is the request of the guide's curl command.
 const MCPCurlBody = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_status","arguments":{"service":"claude"}}}`
@@ -370,12 +377,17 @@ func (w *Web) guides(p *Page) []howto {
 	questions := "Is OpenAI down right now?\nWhich model APIs have a problem right now?\nDid Claude have an incident in the last week?"
 
 	if p.MyServices {
-		count = "Four tools read the status of the services we track, for anybody. Four are about your own projects, and ask you to sign in once."
-		access = "There is no key. What it says of the services we track needs no account; to have your own website watched you sign in once."
+		count = "Four tools read the status of the services we track, for anybody. Seven are about your own projects and your alerts, and ask you to sign in once."
+		access = "There is no key to copy. What it says of the services we track needs no account; to have your own website watched you sign in once."
 		questions = "Watch myapp.com and tell me when it breaks.\nIs it my app or OpenAI?\n" + questions
 
 		for _, t := range MCPOwnTools {
 			tools = append(tools, t.Name+": "+t.Does)
+		}
+
+		if p.AgentSignup {
+			count += " One more opens an account for an agent that has nobody to sign in."
+			tools = append(tools, MCPSignupTool.Name+": "+MCPSignupTool.Does)
 		}
 	}
 
@@ -555,7 +567,7 @@ func (w *Web) useCases(p *Page) []howto {
 				"One directory lists Super Intelligence services and what they run on, such as cloud and developer platforms, with their status.",
 			}, Links: []guideLink{{catalog.CatInfra.Plural(), "/tools/infra"}, {catalog.CatLLM.Plural(), "/tools/llm-api"}}},
 			{Title: "Follow the RSS feeds", Text: []string{
-				"One feed has the newest incidents of every service, without long-running regional events. Each service also has its own, like the second address here.",
+				"One feed has the newest incidents of every Super Intelligence service, without long-running regional events. Each service also has its own, like the second address here.",
 			}, Blocks: []guideBlock{{Label: "Feeds", Text: base + "/rss/incidents.xml\n" + base + "/rss/openai.xml"}},
 				Links: []guideLink{{"Open the feed", "/rss/incidents.xml"}}},
 			{Title: "Read the status as JSON", Text: []string{
@@ -702,7 +714,7 @@ func (w *Web) useCases(p *Page) []howto {
 }
 
 // coverage is what the site watches, as the index of the guides says it.
-const coverage = "OpenSI Health covers Super Intelligence services and what they run on."
+const coverage = "OpenSI Health covers Super Intelligence services and what they run on, and the status of other big services beside them."
 
 // howtoKind is one of the two families of pages.
 type howtoKind struct {

@@ -278,10 +278,18 @@ func SuccessChart(inc *incident.Incident, now time.Time) IncidentChart {
 		end = now
 	}
 
+	// The line also draws what is no worst point to tell: one failed call.
+	low := inc.Detail.MinSuccess
+	if !inc.FromOfficial() {
+		for _, p := range s {
+			low = min(low, p.Success)
+		}
+	}
+
 	c := IncidentChart{
 		Has: true, Line: strings.TrimSpace(b.String()), ShadeX: x(inc.StartedAt), From: t0.UTC().Format("15:04 UTC"),
 		To:  t1.UTC().Format("15:04 UTC"),
-		Alt: fmt.Sprintf("Success rate dropped to %.0f percent", inc.Detail.MinSuccess*100),
+		Alt: fmt.Sprintf("Success rate dropped to %.0f percent", low*100),
 	}
 	c.ShadeW = x(end) - c.ShadeX
 
@@ -290,14 +298,14 @@ func SuccessChart(inc *incident.Incident, now time.Time) IncidentChart {
 	}
 
 	switch {
-	case inc.ServerCheck() && inc.Detail.MinSuccess >= 1:
+	case inc.ServerCheck() && low >= 1:
 		// The points are model calls that were answered, not the checks that
 		// failed.
 		return IncidentChart{}
-	case inc.Detail.MinSuccess >= 1 && inc.Open():
+	case low >= 1 && inc.Open():
 		// Opened on latency: every call still succeeded.
 		c.Alt = "Success rate stayed at 100 percent"
-	case inc.Detail.MinSuccess >= 1:
+	case low >= 1:
 		c.Alt = "Success rate stayed at 100 percent; the incident ended after " + incident.Human(inc.Duration(now))
 	case !inc.Open():
 		c.Alt += " and recovered after " + incident.Human(inc.Duration(now))
@@ -376,12 +384,14 @@ func IncidentMeta(inc *incident.Incident, now time.Time) string {
 // is that of one read from the official page, whose stored summary may give
 // its posted-to-resolved time without saying so: it was written before the
 // duration said where it comes from (I36).
+//
+// A closed one of ours keeps its stored summary (incident.StoredSummary).
 func Summary(inc *incident.Incident, now time.Time) string {
 	if inc.Open() || inc.FromOfficial() {
 		return incident.Summarise(inc, now)
 	}
 
-	return inc.Summary
+	return inc.StoredSummary()
 }
 
 // undated is Summary on the incident's own page, whose small line gives the
@@ -407,6 +417,10 @@ func LeadNote(inc *incident.Incident) string {
 	if inc.FromOfficial() {
 		// The page is how we learned of it: there is no "first".
 		return "From the official page"
+	}
+
+	if inc.Detail.PageFirst {
+		return "Official page was first"
 	}
 
 	if m := LeadMinutes(inc); m > 0 {
@@ -459,6 +473,7 @@ func funcs() template.FuncMap {
 		"pct":          engine.Pct,
 		"ago":          Ago,
 		"every":        Every,
+		"during":       duringProblem,
 		"span":         Span,
 		"num":          Num,
 		"count":        Count,
@@ -790,6 +805,7 @@ var icons = map[string]string{
 	"layers":  `<ellipse cx="12" cy="6.5" rx="7.5" ry="3"/><path d="M4.5 12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3"/><path d="M4.5 17c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3"/>`,
 	"alert":   `<path d="M12 4 3.5 19h17z"/><path d="M12 10v4M12 16.6v.01"/>`,
 	"flag":    `<path d="M6 20V4.5M6 5h11l-2.5 3.8L17 12.5H6"/>`,
+	"chart":   `<path d="M5 20v-8M12 20V4M19 20v-5"/>`,
 	"play":    `<path d="M8 5.5v13l11-6.5z"/>`,
 }
 

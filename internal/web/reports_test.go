@@ -45,10 +45,10 @@ func TestThisMonthsReportListsEveryProviderTheBoardCounts(t *testing.T) {
 	w, now := siteFrom(t, fixture{unmeasured: []string{"openai"}})
 	s := w.Engine.Snapshot().Public()
 
-	board := w.board(s, now)
+	board := w.board(s.AI(), now)
 
 	var onBoard []string
-	for _, tl := range boardOf(s, now, nil) {
+	for _, tl := range boardOf(s.AI(), now, nil) {
 		onBoard = append(onBoard, tl.V.Def.Slug)
 	}
 
@@ -98,7 +98,7 @@ func TestThisMonthsReportListsEveryProviderTheBoardCounts(t *testing.T) {
 		t.Errorf("the report does not say %q", want)
 	}
 
-	if !regexp.MustCompile(fmt.Sprintf(`\b%d services\b`, board.All)).MatchString(home) {
+	if !regexp.MustCompile(fmt.Sprintf(`\b%d AI services\b`, board.All)).MatchString(home) {
 		t.Fatalf("the home page does not count %d services", board.All)
 	}
 
@@ -300,7 +300,7 @@ func TestReportLeavesOutWhatHasNoStatus(t *testing.T) {
 	t.Parallel()
 
 	w, now := siteFrom(t, fixture{silent: []string{"openai"}})
-	s := w.Engine.Snapshot()
+	s := w.Engine.Snapshot().AI()
 
 	if v := s.Service("openai"); v == nil || v.Status != status.NoData {
 		t.Fatalf("the fixture's silent OpenAI has the status %v", v)
